@@ -1,0 +1,48 @@
+# ===== Unity =====
+# 这些是 Unity 自动生成的，不该进仓库
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+
+# 只保留 Assets 下的 .meta
+!/[Aa]ssets/**/*.meta
+
+# ===== IDE / 解决方案 =====
+.vs/
+.idea/
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# ===== 打包 / 崩溃 =====
+*.apk
+*.aab
+*.unitypackage
+*.app
+sysinfo.txt
+crashlytics-build.properties
+
+# ===== 系统 =====
+.DS_Store
+Thumbs.db
