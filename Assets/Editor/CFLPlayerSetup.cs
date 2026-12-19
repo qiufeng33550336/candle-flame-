@@ -114,11 +114,15 @@ public static class CFLPlayerSetup
         if (player.GetComponent<InteractionPromptUI>() == null)
             Undo.AddComponent<InteractionPromptUI>(player);
 
+        // 临时测试用：Play 时自动创建一盏手持 Point Light
+        if (player.GetComponent<PlayerHandLight>() == null)
+            Undo.AddComponent<PlayerHandLight>(player);
+
         EditorUtility.SetDirty(player);
         EditorSceneManager.MarkSceneDirty(scene);
         Selection.activeGameObject = player;
 
-        Debug.Log("CFL Setup：Player 已配好 —— CharacterController / PlayerMotor / PlayerLook / PlayerStamina / StaminaHUD / PlayerInteraction / InteractionPromptUI 都加上了。记得 Ctrl+S 保存场景。");
+        Debug.Log("CFL Setup：Player 已配好 —— CharacterController / PlayerMotor / PlayerLook / PlayerStamina / StaminaHUD / PlayerInteraction / InteractionPromptUI / PlayerHandLight 都加上了。记得 Ctrl+S 保存场景。");
     }
 }
 #endif
