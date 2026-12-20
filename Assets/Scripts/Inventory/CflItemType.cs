@@ -1,0 +1,86 @@
+/// <summary>
+/// 快捷栏里能装的东西。残页和糖不在这里：它们不占五格。
+/// 顺序和数量以后要加新道具时直接往后追加，别改已有值，免得场景里序列化的枚举错位。
+/// </summary>
+public enum CflItemType
+{
+    None = 0,
+    Candle = 1,
+    EmptyBottle = 2,
+    Knife = 3,
+    Matchbox = 4,
+}
+
+/// <summary>手上正在生效的光源种类。PlayerHandLight 按它切不同档的亮度/范围/颜色。</summary>
+public enum CflLightKind
+{
+    None = 0,
+    Match = 1,
+    Candle = 2,
+}
+
+/// <summary>
+/// 道具的占位信息和堆叠规则。等美术给了正式图标，再把图标交给 HotbarUI，不在这里塞 Sprite。
+/// </summary>
+public static class CflItems
+{
+    public const int MatchboxMaxCharges = 10;
+
+    public static bool IsValid(CflItemType type)
+    {
+        switch (type)
+        {
+            case CflItemType.Candle:
+            case CflItemType.EmptyBottle:
+            case CflItemType.Knife:
+            case CflItemType.Matchbox:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>没有图标素材时，快捷栏格子里先显示这个字。</summary>
+    public static string GetGlyph(CflItemType type)
+    {
+        switch (type)
+        {
+            case CflItemType.Candle: return "烛";
+            case CflItemType.EmptyBottle: return "瓶";
+            case CflItemType.Knife: return "刀";
+            case CflItemType.Matchbox: return "火";
+            default: return string.Empty;
+        }
+    }
+
+    public static string GetDisplayName(CflItemType type)
+    {
+        switch (type)
+        {
+            case CflItemType.Candle: return "蜡烛";
+            case CflItemType.EmptyBottle: return "空瓶";
+            case CflItemType.Knife: return "菜刀";
+            case CflItemType.Matchbox: return "火柴盒";
+            default: return string.Empty;
+        }
+    }
+
+    /// <summary>火柴盒的 count 是剩余根数，所以一盒最多十；蜡烛各自有时间，不叠。</summary>
+    public static int GetMaxStack(CflItemType type)
+    {
+        switch (type)
+        {
+            case CflItemType.EmptyBottle: return 5;
+            case CflItemType.Matchbox: return MatchboxMaxCharges;
+            case CflItemType.Candle:
+            case CflItemType.Knife: return 1;
+            default: return 0;
+        }
+    }
+
+    /// <summary>只有火柴盒的剩余次数必须一直显示，哪怕只剩一根。</summary>
+    public static bool AlwaysShowsCount(CflItemType type)
+    {
+        return type == CflItemType.Matchbox;
+    }
+}

@@ -2628,6 +2628,79 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 801683013}
   m_Mesh: {fileID: 10208, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &867841996
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 867841999}
+  - component: {fileID: 867841998}
+  - component: {fileID: 867841997}
+  m_Layer: 0
+  m_Name: Quest Manager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &867841997
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 867841996}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3ac61780f403481fbe36e6ee84e56e2b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  rightMargin: 44
+  topMargin: 36
+  width: 560
+  header: "\u4EFB\u52A1"
+  headerFontSize: 20
+  fontSize: 24
+  textColor: {r: 1, g: 0.94, b: 0.84, a: 0.95}
+  headerColor: {r: 1, g: 0.78, b: 0.42, a: 0.95}
+  lineSpacing: 8
+  outlineThickness: 1.6
+--- !u!114 &867841998
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 867841996}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5b2ff4ed2bdd488b9c55cd36a055662b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  quests:
+  - {fileID: 11400000, guid: cb55daaf02124a9db6a4296fb54b73e8, type: 2}
+  - {fileID: 11400000, guid: 859c4fa95bff4cf790499945b70cb837, type: 2}
+  - {fileID: 11400000, guid: 8f97f05a6de3400983d663d3a5ca171f, type: 2}
+  - {fileID: 11400000, guid: 9d632d0d860e4487ae60638a344fa875, type: 2}
+  startingQuest: {fileID: 11400000, guid: cb55daaf02124a9db6a4296fb54b73e8, type: 2}
+--- !u!4 &867841999
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 867841996}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &942022748
 GameObject:
   m_ObjectHideFlags: 0
@@ -2645,6 +2718,9 @@ GameObject:
   - component: {fileID: 942022756}
   - component: {fileID: 942022755}
   - component: {fileID: 942022757}
+  - component: {fileID: 942022760}
+  - component: {fileID: 942022759}
+  - component: {fileID: 942022758}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -2815,12 +2891,98 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   handLight: {fileID: 0}
+  itemController: {fileID: 942022758}
   lightColor: {r: 1, g: 0.78, b: 0.52, a: 1}
   intensity: 2
   range: 250
+  matchLightColor: {r: 1, g: 0.62, b: 0.28, a: 1}
+  matchIntensity: 0.9
+  matchRange: 100
+  matchVisibilityBoost: 2
   localOffset: {x: 10, y: -8, z: 12}
+  followHeldLightItem: 1
   lit: 1
   castShadows: 0
+--- !u!114 &942022758
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 942022748}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b6a7448549564eebae61e6e53408c8e7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  inventory: {fileID: 942022760}
+  interaction: {fileID: 942022756}
+  inputActions: {fileID: -944628639613478452, guid: 620e1167e12ed774cbbf1881b829d6c9, type: 3}
+  litMatchDuration: 30
+  startWithLitMatch: 1
+--- !u!114 &942022759
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 942022748}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: acd33545782746c193c5f9e776431d74, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  inventory: {fileID: 942022760}
+  itemController: {fileID: 942022758}
+  slotSize: 76
+  slotSpacing: 8
+  candyGap: 24
+  rightMargin: 40
+  bottomMargin: 34
+  slotBackground: {r: 0.04, g: 0.04, b: 0.05, a: 0.62}
+  slotBorder: {r: 1, g: 1, b: 1, a: 0.28}
+  selectedBorder: {r: 1, g: 0.9, b: 0.68, a: 1}
+  glyphColor: {r: 1, g: 0.94, b: 0.84, a: 0.78}
+  selectedGlyphColor: {r: 1, g: 0.96, b: 0.86, a: 1}
+  indexColor: {r: 1, g: 1, b: 1, a: 0.55}
+  glyphFontSize: 34
+  countFontSize: 20
+  indexFontSize: 16
+  litMatchFontSize: 18
+  normalBorderWidth: 1.5
+  selectedBorderWidth: 3
+  litMatchColor: {r: 1, g: 0.78, b: 0.42, a: 0.95}
+  cooldownFillColor: {r: 1, g: 0.68, b: 0.28, a: 0.36}
+  fontScale: 1.2
+  borderScale: 1.6
+  alphaScale: 1.3
+  outlineThickness: 1.6
+--- !u!114 &942022760
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 942022748}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9a8b33b7b52c4f1491cc0d451bb1f66e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  slots:
+  - type: 0
+    count: 0
+  - type: 0
+    count: 0
+  - type: 0
+    count: 0
+  - type: 0
+    count: 0
+  - type: 0
+    count: 0
+  selectedIndex: 0
+  startWithMatchbox: 1
+  startingMatches: 10
 --- !u!1 &963194225
 GameObject:
   m_ObjectHideFlags: 0
@@ -2961,3 +3123,4 @@ SceneRoots:
   - {fileID: 81012100}
   - {fileID: 942022749}
   - {fileID: 179069966}
+  - {fileID: 867841999}

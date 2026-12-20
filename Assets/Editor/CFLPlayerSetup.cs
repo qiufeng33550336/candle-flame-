@@ -114,15 +114,45 @@ public static class CFLPlayerSetup
         if (player.GetComponent<InteractionPromptUI>() == null)
             Undo.AddComponent<InteractionPromptUI>(player);
 
-        // 临时测试用：Play 时自动创建一盏手持 Point Light
-        if (player.GetComponent<PlayerHandLight>() == null)
-            Undo.AddComponent<PlayerHandLight>(player);
+        // 五格快捷栏 + 独立的糖果格
+        var inventory = player.GetComponent<Inventory>();
+        if (inventory == null)
+            inventory = Undo.AddComponent<Inventory>(player);
+
+        var hotbar = player.GetComponent<HotbarUI>();
+        if (hotbar == null)
+            hotbar = Undo.AddComponent<HotbarUI>(player);
+
+        var itemController = player.GetComponent<PlayerItemController>();
+        if (itemController == null)
+            itemController = Undo.AddComponent<PlayerItemController>(player);
+
+        var itemControllerSo = new SerializedObject(itemController);
+        itemControllerSo.FindProperty("inputActions").objectReferenceValue = actions;
+        itemControllerSo.FindProperty("inventory").objectReferenceValue = inventory;
+        itemControllerSo.FindProperty("interaction").objectReferenceValue = interaction;
+        itemControllerSo.ApplyModifiedProperties();
+
+        var hotbarSo = new SerializedObject(hotbar);
+        hotbarSo.FindProperty("inventory").objectReferenceValue = inventory;
+        hotbarSo.FindProperty("itemController").objectReferenceValue = itemController;
+        hotbarSo.ApplyModifiedProperties();
+
+        // 点光源 + 由手上光源道具的事件控制
+        var handLight = player.GetComponent<PlayerHandLight>();
+        if (handLight == null)
+            handLight = Undo.AddComponent<PlayerHandLight>(player);
+
+        var handLightSo = new SerializedObject(handLight);
+        handLightSo.FindProperty("followHeldLightItem").boolValue = true;
+        handLightSo.FindProperty("itemController").objectReferenceValue = itemController;
+        handLightSo.ApplyModifiedProperties();
 
         EditorUtility.SetDirty(player);
         EditorSceneManager.MarkSceneDirty(scene);
         Selection.activeGameObject = player;
 
-        Debug.Log("CFL Setup：Player 已配好 —— CharacterController / PlayerMotor / PlayerLook / PlayerStamina / StaminaHUD / PlayerInteraction / InteractionPromptUI / PlayerHandLight 都加上了。记得 Ctrl+S 保存场景。");
+        Debug.Log("CFL Setup：Player 已配好 —— CharacterController / PlayerMotor / PlayerLook / PlayerStamina / StaminaHUD / PlayerInteraction / InteractionPromptUI / Inventory / HotbarUI / PlayerItemController / PlayerHandLight 都加上了。记得 Ctrl+S 保存场景。");
     }
 }
 #endif
