@@ -69,8 +69,11 @@ public class Enemy_Animation : MonoBehaviour
         if (headTransform == null || target == null) return;
 
         Vector3 aimPoint = target.position + targetOffset;
-        Transform reference = headTransform.parent != null ? headTransform.parent : transform;
-        Vector3 localDirection = reference.InverseTransformDirection(aimPoint - headTransform.position);
+
+        // 在敌人身体（根物体）坐标系里算朝向：人偶骨骼的父级（脖子）本身是带倾角的，
+        // 直接按父级坐标系转，头会歪着转、俯仰也不准。用旋转而不是 InverseTransformDirection，
+        // 避免根物体非等比缩放时方向被拉歪。
+        Vector3 localDirection = Quaternion.Inverse(transform.rotation) * (aimPoint - headTransform.position);
         if (localDirection.sqrMagnitude <= 0.0001f) return;
 
         // 水平转角（yaw）：绕身体上方轴
@@ -85,8 +88,12 @@ public class Enemy_Animation : MonoBehaviour
         yaw = Mathf.Clamp(yaw, -maxHeadYaw, maxHeadYaw);
         pitch = Mathf.Clamp(pitch, -maxHeadPitch, maxHeadPitch);
 
-        // 以中立朝向为基准，在敌人身体坐标系里叠加转头
-        Quaternion targetLocal = Quaternion.Euler(pitch, yaw, 0f) * neutralLocalRotation;
+        // 在敌人身体坐标系里叠加转头，再换算回骨骼父级（脖子）的局部空间
+        Quaternion bodyDelta = transform.rotation * Quaternion.Euler(pitch, yaw, 0f) * Quaternion.Inverse(transform.rotation);
+        Quaternion parentRotation = headTransform.parent != null ? headTransform.parent.rotation : transform.rotation;
+        Quaternion parentLocalDelta = Quaternion.Inverse(parentRotation) * bodyDelta * parentRotation;
+        Quaternion targetLocal = parentLocalDelta * neutralLocalRotation;
+
         headTransform.localRotation = Quaternion.RotateTowards(headTransform.localRotation, targetLocal, headTurnSpeed * Time.deltaTime);
     }
 
@@ -99,6 +106,26 @@ public class Enemy_Animation : MonoBehaviour
 
     private static Transform FindHead(Transform root)
     {
+        // 优先在 SkinnedMeshRenderer 的骨骼里找：人偶模型自带 Mixamo 骨骼，
+        // 同时还有一批 Ctrl_* 控制骨骼（在 Unity 里不驱动网格），
+        // 所以要优先选真正带蒙皮权重的 mixamorig:Head，而不是 Ctrl_Head_111。
+        foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (renderer.bones == null) continue;
+            Transform fallback = null;
+            foreach (var bone in renderer.bones)
+            {
+                if (bone == null) continue;
+                string boneName = bone.name;
+                if (boneName.IndexOf("head", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (boneName.IndexOf("end", System.StringComparison.OrdinalIgnoreCase) >= 0) continue; // 跳过 HeadTop_End 这类末端骨骼
+                if (boneName.IndexOf("mixamorig", System.StringComparison.OrdinalIgnoreCase) >= 0) return bone;
+                if (fallback == null) fallback = bone;
+            }
+            if (fallback != null) return fallback;
+        }
+
+        // 没有蒙皮骨骼时（比如换成没绑骨的模型），退回按名字找
         foreach (var t in root.GetComponentsInChildren<Transform>(true))
         {
             if (t == root) continue;

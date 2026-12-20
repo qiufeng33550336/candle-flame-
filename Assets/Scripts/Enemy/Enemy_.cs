@@ -3,6 +3,7 @@ using UnityEngine;
 /// <summary>
 /// 敌人总控：持有玩家引用和当前状态，每帧根据「玩家是否看向敌人」在 Stay / Move 之间切换，
 /// 并驱动当前状态对象（MoveState / StayState）的 Update_()。
+/// 另外在 Awake 里自动挂上 Enemy_Catch：怪物碰到玩家时触发死亡动画。
 /// </summary>
 public class Enemy_ : MonoBehaviour
 {
@@ -61,6 +62,12 @@ public class Enemy_ : MonoBehaviour
 
         if (enemyMove != null)
             enemyMove.SetTarget(target != null ? target.transform : null);
+
+        // 抓住玩家 / 玩家死亡：自动挂上抓取组件，不用改预制体和现有场景。
+        // 默认参数在 stopDistance=30、双方胶囊半径 12.5 时刚好在怪物停下时触发；
+        // 需要调距离/事件时，可以手动把 Enemy_Catch 挂到敌人上，这里不会重复添加。
+        if (GetComponent<Enemy_Catch>() == null)
+            gameObject.AddComponent<Enemy_Catch>();
     }
 
     private void Start()
