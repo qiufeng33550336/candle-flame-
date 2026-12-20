@@ -1,0 +1,742 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+namespace CandleFlame.Interactions
+{
+    [RequireComponent(typeof(CharacterController), typeof(InteractionHud))]
+    public sealed class InteractionController : MonoBehaviour
+    {
+        public InventoryPort bag;
+        public Camera view;
+        public bool testControls;
+        public Behaviour[] suspend;
+        [Tooltip("Scene units per metre for props and traversal. Zero derives scale from the player height.")]
+        [SerializeField, Min(0)] float interactionUnitsPerMeter;
+        public float reach = 2.6f, useSeconds = 5;
+        public GameObject[] props;
+        public GameObject matchPrefab, flamePrefab;
+        public event Action<string, string> Report;
+        public event Action<Vector3, GameObject> Impact;
+        public event Action<bool> InspectionChanged;
+        public void SetInspection(bool active)
+        {
+            Suspend(active);
+            InspectionChanged?.Invoke(active);
+        }
+        public readonly List<Goods> archive = new List<Goods>();
+        public int Filled { get; private set; }
+        public float MatchTime { get; private set; }
+        public bool Busy { get; private set; }
+        public float Progress { get; private set; }
+        public string Prompt { get; private set; }
+        public bool Gamepad { get; private set; }
+        public bool ExternalPrompt { get; private set; }
+
+        enum Move { None, Take, Door, Cross, Strike, Light, Hearth, Place, Retrieve, Kindle, Throw, Fill }
+        CharacterController body;
+        InteractionHud hud;
+        Transform eye, grip;
+        float unit;
+        Vector3 footOffset;
+        Goods shown;
+        GameObject hand, match, matchFlame, glow;
+        Light lamp;
+        FocusObject target, pending;
+        Move holding;
+        public bool IsHolding => holding != Move.None;
+        bool ownsLock;
+        float pitch, elapsed;
+        Vector3 home = new Vector3(.25f, -.19f, .56f);
+        [SerializeField] Vector3 matchHome = new Vector3(.24f, -.22f, .54f);
+        [SerializeField] float matchTilt = 16f;
+        readonly List<Behaviour> disabled = new List<Behaviour>();
+        readonly HashSet<Item> spoken = new HashSet<Item>();
+        Vector3 initialEye, safeSpot;
+        Quaternion initialRotation;
+        float initialHeight;
+        Vector3 initialCenter;
+        bool crossing, dead;
+        PlayerInteraction shared;
+        InputAction action;
+        public void Request(FocusObject item) => pending = item;
+        void Start()
+        {
+            body = GetComponent<CharacterController>();
+            hud = GetComponent<InteractionHud>();
+            eye = view.transform;
+            unit = interactionUnitsPerMeter > 0 ? interactionUnitsPerMeter : body.height / 1.8f;
+            footOffset = body.center - Vector3.up * (body.height * .5f);
+            grip = new GameObject("Held Item Pivot").transform;
+            grip.SetParent(eye, false);
+            grip.localScale = Vector3.one * unit;
+            if (testControls) Cursor.lockState = CursorLockMode.Locked;
+            shared = GetComponent<PlayerInteraction>();
+            if (shared)
+            {
+                testControls = false;
+                reach = shared.MaxInteractionDistance;
+                action = GetComponent<PlayerMotor>().InputActions.FindAction("Gameplay/Interact", true);
+                suspend = new Behaviour[] { GetComponent<PlayerLook>(), GetComponent<PlayerMotor>(), shared };
+            }
+            lamp = new GameObject("Portable light").AddComponent<Light>();
+            lamp.transform.SetParent(grip, false);
+            lamp.color = new Color(1,.62f,.26f);
+            lamp.enabled = false;
+            SyncHand();
+        }
+
+        [SerializeField, Range(0, 40)] float knifeForwardTilt = 16f;
+        [SerializeField, Range(0, 35)] float knifeInwardAngle = 15f;
+
+        void RestoreHeldPose()
+        {
+            // The cleaver prefab has its edge along +X and the handle-to-tip axis along +Y.
+            var rotation = shown?.item == Item.Knife
+                ? Quaternion.Euler(0, -knifeInwardAngle, 0) *
+                  Quaternion.Euler(knifeForwardTilt, 0, 0) * Quaternion.Euler(0, -90, 0)
+                : Quaternion.identity;
+            hand.transform.SetLocalPositionAndRotation(home, rotation);
+        }
+
+        void SyncHand()
+        {
+            if (shown != bag.Held)
+            {
+                if (hand) Destroy(hand);
+                glow = null;
+                shown = bag.Held;
+                if (shown != null && shown.item != Item.Matches)
+                {
+                    hand = Instantiate(Model(shown), grip);
+                    RestoreHeldPose();
+                }
+            }
+            bool candle = shown != null && shown.lit;
+            if (candle && !glow) glow = Instantiate(flamePrefab, hand.transform);
+            if (!candle && glow) Destroy(glow);
+            if (!Busy) SyncMatch();
+            lamp.enabled = MatchTime > 0 && !candle;
+            lamp.range = (candle ? 3 : 1.4f) * unit;
+            lamp.intensity = (candle ? 2 : .9f) * unit * unit;
+        }
+
+        void SyncMatch()
+        {
+            bool selected = shown?.item == Item.Matches;
+            if (MatchTime <= 0)
+            {
+                if (matchFlame) Destroy(matchFlame);
+                if (!selected || shown.matches <= 0)
+                {
+                    if (match) Destroy(match);
+                    match = null;
+                    return;
+                }
+            }
+            if (!match) match = Instantiate(matchPrefab, grip);
+            // Keep an already lit match clear of a newly equipped candle.
+            Vector3 position = matchHome;
+            if (!selected) position.x = -position.x;
+            match.transform.SetLocalPositionAndRotation(position,
+                Quaternion.Euler(0, 0, selected ? matchTilt : -matchTilt));
+        }
+
+        public GameObject Model(Goods g) => g.displayPrefab ? g.displayPrefab : props[(int)g.item];
+
+        void Update()
+        {
+            if (dead || hud.Inspecting || Time.timeScale == 0) return;
+            MatchTime = Mathf.Max(0, MatchTime - Time.deltaTime);
+            if (bag.Held is Goods g && g.lit)
+            {
+                g.remaining -= Time.deltaTime;
+                if (g.remaining <= 0)
+                {
+                    g.lit = false;
+                    bag.Remove(g);
+                    hud.Toast("蜡烛已燃尽");
+                }
+            }
+            SyncHand();
+            if (Busy) return;
+            if (testControls) Walk();
+            if (IsHolding) return;
+            for (int i = 0; i < bag.Slots.Count; i++)
+                if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i))) bag.Select(i);
+            SyncHand();
+            if ((Input.GetKeyDown(KeyCode.Tab) || InteractionHud.OpenArchive) && archive.Count > 0)
+                hud.Show(archive[archive.Count - 1], InteractionHud.OpenArchive);
+            else if ((Input.GetKeyDown(KeyCode.I) || InteractionHud.OpenHeld) && shown != null)
+                hud.Show(shown, InteractionHud.OpenHeld);
+            if (hud.Inspecting) Clear();
+        }
+
+        void Walk()
+        {
+            if (Input.GetKeyDown(KeyCode.Escape)) Cursor.lockState = CursorLockMode.None;
+            if (Input.GetMouseButtonDown(0)) Cursor.lockState = CursorLockMode.Locked;
+            if (Cursor.lockState != CursorLockMode.Locked) return;
+            transform.Rotate(0, Input.GetAxis("Mouse X") * 2, 0);
+            pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * 2, -80, 80);
+            eye.localRotation = Quaternion.Euler(pitch,0,0);
+            Vector3 direction = new Vector3(Input.GetAxisRaw("Horizontal"),0,Input.GetAxisRaw("Vertical"));
+            body.SimpleMove(transform.TransformDirection(Vector3.ClampMagnitude(direction,1)) * 3);
+        }
+
+        void LateUpdate()
+        {
+            if (dead || Busy || hud.Inspecting || Time.timeScale == 0)
+            {
+                pending = null;
+                Clear();
+                return;
+            }
+            FocusObject focus = null;
+            bool down = Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.JoystickButton0);
+            bool pressed = Input.GetKey(KeyCode.F) || Input.GetKey(KeyCode.JoystickButton0);
+            if (down) Gamepad = Input.GetKeyDown(KeyCode.JoystickButton0);
+            bool cross = Input.GetKeyDown(KeyCode.Space) || Keyboard.current?.spaceKey.wasPressedThisFrame == true;
+            if (IsHolding)
+            {
+                if (shared) pressed = action.IsPressed();
+                if (!pressed || (target != null && !target.isActiveAndEnabled) ||
+                    (target == null && !ReferenceEquals(target,null)) || bag.Held != shown)
+                {
+                    Clear();
+                    return;
+                }
+                AdvanceHold();
+                return;
+            }
+            if (shared)
+            {
+                var current = shared.CurrentInteractable;
+                focus = current as FocusObject;
+                ExternalPrompt = current != null;
+                down = focus ? pending == focus : action.WasPerformedThisFrame();
+                pending = null;
+                pressed = action.IsPressed();
+                Gamepad = InputDeviceTracker.LastWasGamepad;
+                if (PlayerInteraction.InteractionLocked || (current != null && !focus))
+                {
+                    Clear();
+                    return;
+                }
+                if (focus && focus.GetComponentInChildren<Collider>() is Collider col &&
+                    Vector3.Distance(col.ClosestPoint(eye.position),eye.position) > reach)
+                {
+                    Clear();
+                    return;
+                }
+            }
+            else if (Physics.Raycast(eye.position, eye.forward, out var hit, reach))
+                focus = hit.collider.GetComponentInParent<FocusObject>();
+
+            var choice = Choose(focus, out string label);
+            Prompt = focus ? label : null;
+            if (choice == Move.Cross)
+            {
+                if (cross && focus.anchor && focus.opposite) StartCoroutine(Traverse(focus));
+                return;
+            }
+            if (down && holding == Move.None)
+            {
+                if (choice == Move.Take) { Pickup(focus); return; }
+                if (choice == Move.Door) { focus.Swing(eye.position); return; }
+                if (choice == Move.None) return;
+                holding = choice;
+                target = focus;
+                if (!focus) Prompt = choice == Move.Strike ? "划燃火柴" : label;
+                if (shared)
+                {
+                    ownsLock = true;
+                    PlayerInteraction.InteractionLocked = true;
+                    ExternalPrompt = false;
+                }
+            }
+            if (IsHolding) AdvanceHold();
+        }
+
+        void AdvanceHold()
+        {
+            elapsed += Time.deltaTime;
+            Progress = Mathf.Clamp01(elapsed / Mathf.Max(.01f, target ? target.holdSeconds : useSeconds));
+            if (Progress < 1) return;
+            var choice = holding;
+            var focus = target;
+            Clear();
+            if (focus && Choose(focus,out _) != choice) return;
+            StartCoroutine(Animate(choice, focus));
+        }
+
+        void Clear()
+        {
+            if (ownsLock) PlayerInteraction.InteractionLocked = false;
+            ownsLock = false;
+            holding = Move.None;
+            elapsed = Progress = 0;
+            Prompt = null;
+            target = null;
+        }
+
+        Goods Matches()
+        {
+            foreach (var g in bag.Slots) if (g.item == Item.Matches) return g;
+            return null;
+        }
+
+        Move Choose(FocusObject f, out string label)
+        {
+            label = null;
+            bool canStrike = MatchTime > 0 || Matches()?.matches > 0;
+            bool candle = shown?.item == Item.Candle;
+            if (f)
+            {
+                switch (f.kind)
+                {
+                    case Kind.Door:
+                        if (f.Moving) return Move.None;
+                        label = f.locked ? "已上锁" : f.Open ? "关门" : "开门";
+                        return Move.Door;
+                    case Kind.Window:
+                    case Kind.Tunnel:
+                        label = f.kind == Kind.Window ? "空格 · 翻窗" : "空格 · 穿洞";
+                        return Move.Cross;
+                    case Kind.Pickup:
+                        if (f.goods.item == Item.Knife && archive.Count < 3)
+                        {
+                            label = "还需要收集线索";
+                            return Move.None;
+                        }
+                        label = "拾取" + f.goods.title;
+                        return Move.Take;
+                    case Kind.Sock:
+                        label = f.completed ? "已放糖" : "放入糖果";
+                        return f.completed ? Move.None : Move.Fill;
+                    case Kind.Hearth:
+                        label = "壁炉点燃蜡烛";
+                        if (candle && !shown.lit) return Move.Hearth;
+                        label = "请手持未点燃的蜡烛";
+                        return Move.None;
+                    case Kind.Stand:
+                        if (f.goods == null || string.IsNullOrEmpty(f.goods.title))
+                        {
+                            label = candle ? "放置蜡烛" : "需要蜡烛";
+                            return candle ? Move.Place : Move.None;
+                        }
+                        if (!f.goods.lit && canStrike && (shown?.item == Item.Matches || MatchTime > 0))
+                        {
+                            label = "点燃烛台";
+                            return Move.Kindle;
+                        }
+                        label = "取回蜡烛";
+                        return Move.Retrieve;
+                }
+            }
+            if (shown?.item == Item.Bottle) { label = "投掷酒瓶"; return Move.Throw; }
+            if (shown?.item == Item.Matches && MatchTime <= 0)
+            {
+                return canStrike ? Move.Strike : Move.None;
+            }
+            if (candle && !shown.lit && canStrike)
+            { label = "点燃蜡烛"; return Move.Light; }
+            return Move.None;
+        }
+
+        public bool TryGuard()
+        {
+            foreach (var item in bag.Slots)
+            {
+                if (item.item != Item.Knife || item.guarded) continue;
+                item.guarded = true;
+                bag.Changed(item);
+                Report?.Invoke("Guard", item.title);
+                return true;
+            }
+            return false;
+        }
+
+        public void Pickup(FocusObject f)
+        {
+            if (!f || !f.gameObject.activeInHierarchy || f.kind != Kind.Pickup || Busy || dead) return;
+            var g = f.goods;
+            if (g.item == Item.Knife && archive.Count < 3) return;
+            bool paper = g.item == Item.Document;
+            if (paper)
+            {
+                if (archive.Exists(entry => entry.id == g.id)) return;
+                archive.Add(g);
+            }
+            else if (!bag.CanAdd(g) || !bag.TryAdd(g))
+            {
+                hud.Toast("背包已满，无法拾取");
+                return;
+            }
+            f.gameObject.SetActive(false);
+            Destroy(f.gameObject);
+            Clear();
+            hud.Toast(g.title + "已拾取");
+            if (spoken.Add(g.item))
+            {
+                if (paper) hud.Say("一些积灰的纸张，也许记录了什么关于这里的东西吧。");
+                if (g.item == Item.Bottle) hud.Say("空着的酒瓶，扔出去砸人会很痛吧");
+                if (g.item == Item.Knife) hud.Say("我会...亲手了断这一切");
+            }
+            if (paper)
+            {
+                if (archive.Count == 3)
+                {
+                    hud.Toast("厨房里有重要道具已解锁使用了。");
+                    Report?.Invoke("KnifeUnlocked", f.key);
+                }
+                hud.Show(g, Gamepad);
+            }
+            Report?.Invoke("Pickup", f.key);
+        }
+
+        public void Suspend(bool value)
+        {
+            if (value)
+            {
+                if (suspend == null) return;
+                // PlayerLook releases the cursor on disable. Only the inspection UI should unlock it.
+                var cursorMode = Cursor.lockState;
+                bool cursorVisible = Cursor.visible;
+                foreach (var component in suspend)
+                    if (component && component.enabled)
+                    {
+                        disabled.Add(component);
+                        component.enabled = false;
+                    }
+                Cursor.lockState = cursorMode;
+                Cursor.visible = cursorVisible;
+            }
+            else if (!dead)
+            {
+                foreach (var component in disabled) if (component) component.enabled = true;
+                disabled.Clear();
+            }
+        }
+
+        GameObject moving;
+        IEnumerator Animate(Move move, FocusObject f)
+        {
+            Busy = true;
+            Suspend(true);
+            Goods item = shown;
+            if (move == Move.Strike || move == Move.Light || move == Move.Kindle)
+            {
+                if (MatchTime <= 0)
+                {
+                    var box = Matches();
+                    if (box == null || box.matches <= 0) { Finish(); yield break; }
+                    strikingBox = Instantiate(props[(int)Item.Matches],grip);
+                    strikingBox.transform.localPosition = new Vector3(-.14f,-.42f,.56f);
+                    yield return Slide(strikingBox.transform,new Vector3(-.12f,-.13f,.56f),8,.24f);
+                    if (!match)
+                    {
+                        match = Instantiate(matchPrefab,grip);
+                        match.transform.localPosition = matchHome;
+                    }
+                    // The match head is 0.16 units above the model origin.
+                    yield return Slide(match.transform,new Vector3(-.075f,-.214f,.525f),45,.23f);
+                    yield return Slide(match.transform,new Vector3(.072f,-.189f,.525f),45,.12f);
+                    matchFlame = Instantiate(flamePrefab, match.transform);
+                    MatchTime = 30;
+                    box.matches--;
+                    bag.Changed(box);
+                    Report?.Invoke("Strike", box.matches.ToString());
+                    yield return Slide(match.transform,matchHome,matchTilt,.22f);
+                    yield return Slide(strikingBox.transform,new Vector3(-.14f,-.42f,.56f),8,.15f);
+                    ReleaseBox();
+                }
+                if (move == Move.Light || move == Move.Kindle)
+                {
+                    if (MatchTime <= 0 || !match) { Finish(); yield break; }
+                    var dest = f ? f.anchor.position : hand.transform.position;
+                    yield return Slide(match.transform, grip.InverseTransformPoint(dest) + Vector3.left * .04f, -32, .42f);
+                    if (match && MatchTime > 0)
+                    {
+                        if (f) { f.goods.lit = true; RefreshStand(f); }
+                        else if (bag.Held == item) Ignite(item);
+                        MatchTime = 0;
+                    }
+                }
+            }
+            else if (move == Move.Fill)
+            {
+                moving = Instantiate(props[5], grip);
+                moving.transform.localPosition = home;
+                yield return InsertCandy(moving.transform, f.anchor);
+                moving = null;
+                f.completed = true;
+                Filled++;
+                Report?.Invoke("Filled", f.key);
+                if (Filled == 4) Report?.Invoke("AllStockings", f.key);
+                var rest = f.transform.localRotation;
+                for (float t = 0; t < .38f; t += Time.deltaTime)
+                {
+                    float sway = 6 * Mathf.Sin(2 * Mathf.PI * t / .38f) * (1 - t / .38f);
+                    f.transform.localRotation = rest * Quaternion.Euler(0,0,sway);
+                    yield return null;
+                }
+                f.transform.localRotation = rest;
+            }
+            else if (move == Move.Retrieve)
+            {
+                if (!bag.CanAdd(f.goods) || !bag.TryAdd(f.goods)) hud.Toast("背包已满，无法拾取");
+                else
+                {
+                    f.goods = null;
+                    RefreshStand(f);
+                    SyncHand();
+                    hand.transform.position = f.anchor.position;
+                    yield return Slide(hand.transform, home, 0, .5f);
+                }
+            }
+            else if (move == Move.Throw)
+            {
+                yield return Slide(hand.transform, home + new Vector3(.13f,0,-.25f), -30, .25f);
+                yield return Slide(hand.transform, new Vector3(.1f,.04f,.75f), 20, .17f);
+                if (bag.Remove(item))
+                {
+                    var bottle = hand;
+                    hand = null;
+                    bottle.transform.SetParent(null,true);
+                    var collider = bottle.AddComponent<CapsuleCollider>();
+                    collider.radius = .055f;
+                    collider.height = .32f;
+                    var rb = bottle.AddComponent<Rigidbody>();
+                    rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+                    rb.velocity = (eye.forward * 9 + Vector3.up * 2) * Mathf.Sqrt(unit);
+                    rb.angularVelocity = eye.right * 6;
+                    bottle.AddComponent<ThrownBottle>().impact = (point, other) => Impact?.Invoke(point,other);
+                    Destroy(bottle,10);
+                }
+            }
+            else
+            {
+                bool hearth = move == Move.Hearth;
+                yield return Slide(hand.transform, grip.InverseTransformPoint(f.anchor.position), hearth ? 46 : 0, .6f);
+                if (item == bag.Held && hand)
+                {
+                    if (hearth)
+                    {
+                        Ignite(item);
+                        yield return new WaitForSeconds(.3f);
+                        yield return Slide(hand.transform,home,0,.55f);
+                    }
+                    else if (bag.Remove(item))
+                    {
+                        f.goods = item;
+                        RefreshStand(f);
+                    }
+                }
+            }
+            Finish();
+        }
+
+        void Ignite(Goods item)
+        {
+            item.lit = true;
+            bag.Changed(item);
+            Report?.Invoke("Ignite",item.title);
+        }
+
+        public void RefreshStand(FocusObject stand)
+        {
+            foreach (Transform old in stand.anchor) Destroy(old.gameObject);
+            if (stand.goods != null && !string.IsNullOrEmpty(stand.goods.title))
+            {
+                var model = Instantiate(Model(stand.goods),stand.anchor);
+                if (stand.goods.lit)
+                {
+                    Instantiate(flamePrefab,model.transform);
+                    if (!stand.everLit)
+                    {
+                        stand.everLit = true;
+                        Report?.Invoke("FirstLight",stand.key);
+                    }
+                }
+            }
+            Report?.Invoke(stand.goods?.lit == true ? "Lit" : "Unlit",stand.key);
+        }
+
+        static IEnumerator InsertCandy(Transform candy, Transform opening)
+        {
+            // Approach in the stocking's frame, independent of camera pitch and yaw.
+            candy.SetParent(opening, true);
+            var mesh = candy.GetComponentInChildren<MeshRenderer>();
+            var block = new MaterialPropertyBlock();
+            mesh.GetPropertyBlock(block);
+            yield return Slide(candy, Vector3.up * .20f, 0, .4f);
+            // Store the rim in mesh space so the cut follows the stocking as it sways.
+            for (float t = 0; ; t += Time.deltaTime)
+            {
+                float depth = Mathf.SmoothStep(.20f, 0, t / .28f);
+                candy.localPosition = Vector3.up * depth;
+                var toOpening = opening.worldToLocalMatrix * mesh.localToWorldMatrix;
+                block.SetVector("_RimPlane", toOpening.GetRow(1));
+                mesh.SetPropertyBlock(block);
+                if (t >= .28f) break;
+                yield return null;
+            }
+        }
+
+        static IEnumerator Slide(Transform piece, Vector3 to, float roll, float duration)
+        {
+            Vector3 from = piece.localPosition;
+            Quaternion angle = piece.localRotation;
+            for (float t = 0; piece && t < duration; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0,1,t/duration);
+                piece.localPosition = Vector3.Lerp(from,to,k);
+                piece.localRotation = Quaternion.Slerp(angle,Quaternion.Euler(0,0,roll),k);
+                yield return null;
+            }
+            if (piece)
+            {
+                piece.localPosition = to;
+                piece.localRotation = Quaternion.Euler(0,0,roll);
+            }
+        }
+
+        bool Blocked(Vector3 feet, float height)
+        {
+            float r = Mathf.Min(body.radius * .94f, height * .47f);
+            foreach (var c in Physics.OverlapCapsule(feet + Vector3.up * (r+.04f*unit),
+                feet + Vector3.up * (height-r),r,~0,QueryTriggerInteraction.Ignore))
+                if (!c.transform.IsChildOf(transform)) return true;
+            return false;
+        }
+
+        public IEnumerator Traverse(FocusObject f)
+        {
+            if (Busy || dead) yield break;
+            safeSpot = transform.position + footOffset;
+            var a = f.anchor.position;
+            var b = f.opposite.position;
+            Vector3 end = Vector3.Distance(safeSpot,a) < Vector3.Distance(safeSpot,b) ? b : a;
+            bool tunnel = f.kind == Kind.Tunnel;
+            initialHeight = body.height;
+            initialCenter = body.center;
+            initialEye = eye.localPosition;
+            initialRotation = eye.localRotation;
+            if (Blocked(end,initialHeight)) { hud.Toast("出口被挡住了"); yield break; }
+            Busy = crossing = true;
+            Suspend(true);
+            body.enabled = false;
+            body.height = Mathf.Max(.85f*unit,body.radius*2);
+            body.center = footOffset + Vector3.up * body.height/2;
+            float duration = tunnel ? 2 : 1.2f;
+            // Target an absolute height above the feet, independent of standing eye height.
+            float standingEye = initialEye.y - footOffset.y;
+            float crossingEye = Mathf.Min(standingEye, (tunnel ? .60f : 1.17f) * unit);
+            // Align with the near landing before lifting, so diagonal approaches clear the jambs.
+            Vector3 start = end == a ? b : a;
+            bool clear = true;
+            float rise = f.crossingRise > 0 ? f.crossingRise : (tunnel ? 0 : 1.05f * unit);
+            // A raised exterior landing must not add its height to the window sill.
+            float clearance = Mathf.Min(start.y, end.y) + rise;
+            var axis = f.transform.forward;
+            var direction = axis * Mathf.Sign(Vector3.Dot(end-start, axis));
+            var forward = Quaternion.Inverse(eye.parent.rotation) * Quaternion.LookRotation(direction);
+            for (float t=0; t < duration; t += Time.deltaTime)
+            {
+                float u = t/duration;
+                float amount = Mathf.SmoothStep(0,1,Mathf.Min(u,1-u)*4);
+                float step = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.21f,.79f,u));
+                Vector3 approach = Vector3.Lerp(safeSpot, start, Mathf.SmoothStep(0,1,u / .21f));
+                Vector3 position = Vector3.Lerp(approach,end,step);
+                if (tunnel)
+                {
+                    // Follow the lip of the opening without adding the full rise to the higher floor.
+                    float uphill = start.y < end.y ? step : 1f - step;
+                    float crest = Mathf.Max(clearance, Mathf.Max(start.y, end.y) + .04f * unit);
+                    float floor = Mathf.Lerp(clearance, crest, Mathf.SmoothStep(0, 1,
+                        Mathf.InverseLerp(.30f, .59f, uphill)));
+                    position.y = Mathf.Lerp(position.y, floor, amount);
+                }
+                else
+                {
+                    // Stay in the opening until clear of the frame, then move to the offset landing.
+                    Vector3 lateral = Vector3.Project(position - f.transform.position, f.transform.right);
+                    float alignment = Mathf.SmoothStep(0, 1, Mathf.Min(step, 1-step) * 3);
+                    position -= lateral * alignment;
+                    position.y = Mathf.Lerp(position.y, clearance, amount);
+                }
+                if (Blocked(position, tunnel ? .70f * unit : body.height))
+                {
+                    clear = false;
+                    hud.Toast("通道被挡住了");
+                    break;
+                }
+                transform.position = position - footOffset;
+                float offset = crossingEye - standingEye;
+                eye.localPosition = initialEye + Vector3.up * amount * (offset + .035f * unit * Mathf.Sin(25*u));
+                // Leave the upward aiming pitch behind when descending from a window.
+                var baseRotation = !tunnel && u >= .5f ? Quaternion.identity : initialRotation;
+                eye.localRotation = Quaternion.Slerp(baseRotation, forward, amount) *
+                    Quaternion.Euler((tunnel ? 1 : 9)*amount, 0, (tunnel ? 2 : 10)*amount);
+                yield return null;
+            }
+            bool landed = clear && !Blocked(end,initialHeight);
+            if (landed) safeSpot = end;
+            Finish(levelView: landed && !tunnel);
+        }
+
+        public void Interrupt(bool death = false)
+        {
+            dead = death;
+            StopAllCoroutines();
+            if (hud && hud.Inspecting) hud.Close();
+            Clear();
+            Finish();
+        }
+
+        void Finish(bool levelView = false)
+        {
+            ReleaseBox();
+            if (moving) Destroy(moving);
+            if (crossing)
+            {
+                transform.position = safeSpot - footOffset;
+                body.height = initialHeight;
+                body.center = initialCenter;
+                body.enabled = true;
+                if (!dead)
+                {
+                    eye.localPosition = initialEye;
+                    eye.localRotation = levelView ? Quaternion.identity : initialRotation;
+                    if (levelView)
+                    {
+                        pitch = 0;
+                        if (TryGetComponent<PlayerLook>(out var look)) look.SyncViewAngles();
+                    }
+                }
+            }
+            if (hand) RestoreHeldPose();
+            Busy = crossing = false;
+            if (grip && !dead) SyncMatch();
+            Suspend(false);
+        }
+
+        GameObject strikingBox;
+        void ReleaseBox()
+        {
+            if (!strikingBox) return;
+            Destroy(strikingBox);
+            strikingBox = null;
+        }
+
+        void OnDisable()
+        {
+            if (body) Interrupt(dead);
+        }
+    }
+}
