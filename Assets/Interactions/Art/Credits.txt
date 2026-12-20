@@ -1,0 +1,4 @@
+Particle Pack by Kenney, CC0 1.0
+https://kenney.nl/assets/particle-pack
+https://github.com/Calinou/kenney-particle-pack
+flame_03.png, flame_06.png

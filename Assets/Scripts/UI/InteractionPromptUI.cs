@@ -147,7 +147,7 @@ public class InteractionPromptUI : MonoBehaviour
         bool canPrompt = playerInteraction.isActiveAndEnabled && !PlayerInteraction.InteractionLocked;
         IInteractable target = canPrompt ? playerInteraction.CurrentInteractable : null;
 
-        if (target == null)
+        if (target == null || target is CandleFlame.Interactions.FocusObject { UsesTraversalKey: true })
         {
             if (canvasGo.activeSelf) canvasGo.SetActive(false);
             return;

@@ -60,6 +60,13 @@ public class PlayerLook : MonoBehaviour
 
         lookAction = inputActions.FindActionMap("Gameplay", true).FindAction("Look", true);
 
+        SyncViewAngles();
+    }
+
+    // Call after a scripted camera move, before look input takes over.
+    public void SyncViewAngles()
+    {
+        if (!cameraTransform) return;
         yaw = transform.eulerAngles.y;
         pitch = cameraTransform.localEulerAngles.x;
         if (pitch > 180f) pitch -= 360f;  // 0..360 换成 -180..180
