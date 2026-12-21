@@ -14,7 +14,7 @@ public class HotbarUI : MonoBehaviour
     [SerializeField] private Inventory inventory;
 
     [InspectorName("火柴状态（留空会自动找）")]
-    [SerializeField] private PlayerItemController itemController;
+    [SerializeField] private CflInventoryAdapter matchState;
 
     [Header("布局（按 1920×1080 参考分辨率）")]
     [InspectorName("格子边长")]
@@ -28,6 +28,13 @@ public class HotbarUI : MonoBehaviour
     [InspectorName("糖果格与五格的间距")]
     [Min(0f)]
     [SerializeField] private float candyGap = 24f;
+
+    [Header("糖果图标（横向可单独拉宽，不保持原比例）")]
+    [InspectorName("糖果图标宽度（×格子边长）")]
+    [SerializeField, Range(0.2f, 1f)] private float candyIconWidth = 0.84f;
+
+    [InspectorName("糖果图标高度（×格子边长）")]
+    [SerializeField, Range(0.2f, 1f)] private float candyIconHeight = 0.74f;
 
     [InspectorName("离屏幕右边")]
     [Min(0f)]
@@ -76,11 +83,34 @@ public class HotbarUI : MonoBehaviour
     [InspectorName("文字黑描边粗细")]
     [SerializeField, Range(0f, 4f)] private float outlineThickness = 1.6f;
 
+    [Header("切换物品名称提示")]
+    [InspectorName("名称字号")]
+    [SerializeField, Min(8)] private int itemNameFontSize = 26;
+    [InspectorName("名称颜色")]
+    [SerializeField] private Color itemNameColor = new Color(1f, 0.94f, 0.82f, 1f);
+    [InspectorName("保持显示秒数")]
+    [SerializeField, Min(0f)] private float itemNameHoldSeconds = 1f;
+    [InspectorName("淡出秒数")]
+    [SerializeField, Min(0f)] private float itemNameFadeSeconds = 0.35f;
+    [InspectorName("离屏幕底边距离")]
+    [SerializeField, Min(0f)] private float itemNameBottomOffset = 250f;
+
+    [Header("火柴熄灭提示")]
+    [InspectorName("提示字号")]
+    [SerializeField, Min(8)] private int lightOutFontSize = 24;
+    [InspectorName("提示颜色（与火柴光同色）")]
+    [SerializeField] private Color lightOutColor = new Color(1f, 0.62f, 0.28f, 1f);
+    [InspectorName("保持秒数")]
+    [SerializeField, Min(0f)] private float lightOutHoldSeconds = 1.5f;
+    [InspectorName("淡出秒数")]
+    [SerializeField, Min(0f)] private float lightOutFadeSeconds = 0.45f;
+
     private class SlotView
     {
         public Image border;
         public Image background;
         public Image cooldownFill;
+        public Image icon;
         public Text glyph;
         public Text count;
         public Text index;
@@ -91,12 +121,16 @@ public class HotbarUI : MonoBehaviour
     private readonly SlotView[] slotViews = new SlotView[Inventory.SlotCount];
     private SlotView candyView;
     private Text litMatchLabel;
+    private Text itemNameLabel;
+    private float itemNameRemaining;
+    private Text lightOutNotice;
+    private float lightOutRemaining;
     private int shownLitSeconds = int.MinValue;
 
     private void Awake()
     {
         if (inventory == null) inventory = GetComponent<Inventory>();
-        if (itemController == null) itemController = GetComponent<PlayerItemController>();
+        if (matchState == null) matchState = GetComponent<CflInventoryAdapter>();
 
         if (inventory == null)
         {
@@ -139,6 +173,7 @@ public class HotbarUI : MonoBehaviour
         if (inventory == null) return;
         inventory.Changed += Refresh;
         inventory.SelectionChanged += OnSelectionChanged;
+        if (matchState != null) matchState.MatchExpired += OnMatchExpired;
     }
 
     private void Start()
@@ -151,6 +186,7 @@ public class HotbarUI : MonoBehaviour
         if (inventory == null) return;
         inventory.Changed -= Refresh;
         inventory.SelectionChanged -= OnSelectionChanged;
+        if (matchState != null) matchState.MatchExpired -= OnMatchExpired;
     }
 
     private void OnDestroy()
@@ -161,6 +197,7 @@ public class HotbarUI : MonoBehaviour
     private void OnSelectionChanged(int index)
     {
         Refresh();
+        ShowItemName(index);
     }
 
     private void BuildUI()
@@ -190,6 +227,16 @@ public class HotbarUI : MonoBehaviour
         rootRect.sizeDelta = new Vector2(totalWidth, slotSize);
 
         candyView = CreateSlotView(rootRect, "Candy Slot", 0f, "糖", "∞", string.Empty);
+        Sprite candySprite = CflItemIconSprites.GetCandy();
+        if (candySprite != null)
+        {
+            candyView.icon.sprite = candySprite;
+            candyView.icon.color = Color.white;
+            candyView.icon.enabled = true;
+            candyView.icon.preserveAspect = false;
+            candyView.icon.rectTransform.sizeDelta = new Vector2(slotSize * candyIconWidth, slotSize * candyIconHeight);
+            candyView.glyph.text = string.Empty;
+        }
 
         for (int i = 0; i < Inventory.SlotCount; i++)
         {
@@ -206,16 +253,38 @@ public class HotbarUI : MonoBehaviour
         litRect.sizeDelta = new Vector2(slotSize, litMatchFontSize + 10f);
         litMatchLabel.gameObject.SetActive(false);
 
+        // 切换物品时在屏幕中下部显示物品名；由 OnSelectionChanged 触发。
+        itemNameLabel = CreateText(canvasGo.transform, "Item Name", string.Empty, itemNameFontSize, itemNameColor, TextAnchor.MiddleCenter);
+        var nameRect = itemNameLabel.rectTransform;
+        nameRect.anchorMin = new Vector2(0.5f, 0f);
+        nameRect.anchorMax = new Vector2(0.5f, 0f);
+        nameRect.pivot = new Vector2(0.5f, 0.5f);
+        nameRect.anchoredPosition = new Vector2(0f, itemNameBottomOffset);
+        nameRect.sizeDelta = new Vector2(900f, itemNameFontSize + 20f);
+        itemNameLabel.gameObject.SetActive(false);
+
+        // 火柴自然烧完时，在物品栏正上方弹一行提示；颜色跟火柴光一样。
+        lightOutNotice = CreateText(rootRect, "Light Out Notice", "光源熄灭了！", lightOutFontSize, lightOutColor, TextAnchor.LowerCenter);
+        var noticeRect = lightOutNotice.rectTransform;
+        noticeRect.anchorMin = new Vector2(0f, 1f);
+        noticeRect.anchorMax = new Vector2(0f, 1f);
+        noticeRect.pivot = new Vector2(0.5f, 0f);
+        noticeRect.anchoredPosition = new Vector2(slotSize + candyGap + hotbarWidth * 0.5f, 36f);
+        noticeRect.sizeDelta = new Vector2(500f, lightOutFontSize + 12f);
+        lightOutNotice.gameObject.SetActive(false);
+
         Refresh();
     }
 
     private void Update()
     {
+        UpdateItemName();
+        UpdateLightOutNotice();
         UpdateCooldownVisuals();
 
-        if (litMatchLabel == null || itemController == null) return;
+        if (litMatchLabel == null || matchState == null) return;
 
-        int litSlot = itemController.LitMatchSlotIndex;
+        int litSlot = matchState.LitMatchSlotIndex;
         bool lit = litSlot >= 0;
         if (litMatchLabel.gameObject.activeSelf != lit) litMatchLabel.gameObject.SetActive(lit);
         if (!lit)
@@ -227,21 +296,94 @@ public class HotbarUI : MonoBehaviour
         // 提示跟着火柴所在的格子走，而且只显示“数字s”。
         litMatchLabel.rectTransform.anchoredPosition = new Vector2(GetSlotCenterX(litSlot), 6f);
 
-        int seconds = Mathf.Max(1, Mathf.CeilToInt(itemController.LitMatchRemaining));
+        int seconds = Mathf.Max(1, Mathf.CeilToInt(matchState.LitMatchRemaining));
         if (seconds == shownLitSeconds) return;
 
         shownLitSeconds = seconds;
         litMatchLabel.text = seconds + "s";
     }
 
+    private void OnMatchExpired()
+    {
+        if (lightOutNotice == null) return;
+        lightOutNotice.color = lightOutColor;
+        lightOutNotice.gameObject.SetActive(true);
+        lightOutRemaining = lightOutHoldSeconds + lightOutFadeSeconds;
+    }
+
+    private void UpdateLightOutNotice()
+    {
+        if (lightOutNotice == null || !lightOutNotice.gameObject.activeSelf) return;
+
+        lightOutRemaining -= Time.unscaledDeltaTime;
+        float fade = Mathf.Max(0.0001f, lightOutFadeSeconds);
+        float alpha;
+        if (lightOutHoldSeconds > 0f && lightOutRemaining > fade)
+            alpha = 1f;
+        else if (lightOutRemaining > 0f)
+            alpha = Mathf.Clamp01(lightOutRemaining / fade);
+        else
+        {
+            lightOutRemaining = 0f;
+            lightOutNotice.gameObject.SetActive(false);
+            return;
+        }
+
+        Color color = lightOutColor;
+        color.a *= alpha;
+        lightOutNotice.color = color;
+    }
+
+    private void ShowItemName(int index)
+    {
+        if (itemNameLabel == null || inventory == null) return;
+        InventorySlot slot = inventory.Slots[index];
+        if (slot.IsEmpty)
+        {
+            // 切到空格 = 空手，旧名字立刻收掉。
+            itemNameRemaining = 0f;
+            itemNameLabel.gameObject.SetActive(false);
+            return;
+        }
+
+        // 还没淡完就切了别的：直接换成新名字，重新从满透明度、完整时长开始。
+        itemNameLabel.text = CflItems.GetDisplayName(slot.type);
+        itemNameLabel.color = itemNameColor;
+        itemNameLabel.gameObject.SetActive(true);
+        itemNameRemaining = itemNameHoldSeconds + itemNameFadeSeconds;
+    }
+
+    private void UpdateItemName()
+    {
+        if (itemNameLabel == null || !itemNameLabel.gameObject.activeSelf) return;
+
+        itemNameRemaining -= Time.unscaledDeltaTime;
+        float fade = Mathf.Max(0.0001f, itemNameFadeSeconds);
+        float alpha;
+        if (itemNameHoldSeconds > 0f && itemNameRemaining > fade)
+            alpha = 1f;
+        else if (itemNameRemaining > 0f)
+            alpha = Mathf.Clamp01(itemNameRemaining / fade);
+        else
+        {
+            itemNameRemaining = 0f;
+            itemNameLabel.gameObject.SetActive(false);
+            return;
+        }
+
+        Color color = itemNameColor;
+        color.a *= alpha;
+        itemNameLabel.color = color;
+    }
+
     private void UpdateCooldownVisuals()
     {
-        int litSlot = itemController != null ? itemController.LitMatchSlotIndex : -1;
+        int litSlot = matchState != null ? matchState.LitMatchSlotIndex : -1;
         float fraction = 0f;
         if (litSlot >= 0)
         {
-            float duration = Mathf.Max(0.01f, itemController.LitMatchDuration);
-            fraction = Mathf.Clamp01(itemController.LitMatchRemaining / duration);
+            float duration = Mathf.Max(0.01f, matchState.LitMatchDuration);
+            fraction = Mathf.Clamp01(matchState.LitMatchRemaining / duration);
         }
 
         for (int i = 0; i < Inventory.SlotCount; i++)
@@ -315,6 +457,20 @@ public class HotbarUI : MonoBehaviour
         glyphRect.offsetMin = Vector2.zero;
         glyphRect.offsetMax = Vector2.zero;
 
+        // 模型快照图标；没有图的物品（刀）仍显示上面的单字占位。
+        var iconGo = new GameObject("Icon Image", typeof(RectTransform), typeof(Image));
+        var iconRect = iconGo.GetComponent<RectTransform>();
+        iconRect.SetParent(rootRect, false);
+        iconRect.anchorMin = new Vector2(0.5f, 0.5f);
+        iconRect.anchorMax = new Vector2(0.5f, 0.5f);
+        iconRect.pivot = new Vector2(0.5f, 0.5f);
+        iconRect.anchoredPosition = new Vector2(0f, 1.5f);
+        iconRect.sizeDelta = new Vector2(slotSize * 0.66f, slotSize * 0.66f);
+        view.icon = iconGo.GetComponent<Image>();
+        view.icon.raycastTarget = false;
+        view.icon.preserveAspect = true;
+        view.icon.enabled = false;
+
         view.index = CreateText(rootRect, "Slot Number", index, indexFontSize, indexColor, TextAnchor.UpperLeft);
         var indexRect = view.index.rectTransform;
         indexRect.anchorMin = new Vector2(0f, 1f);
@@ -384,7 +540,19 @@ public class HotbarUI : MonoBehaviour
             bool selected = i == inventory.SelectedIndex;
             ApplyFrame(view, selected);
 
-            view.glyph.text = slot.IsEmpty ? string.Empty : CflItems.GetGlyph(slot.type);
+            Sprite iconSprite = slot.IsEmpty ? null : CflItemIconSprites.Get(slot.type);
+            if (view.icon != null)
+            {
+                bool showIcon = iconSprite != null;
+                if (view.icon.enabled != showIcon) view.icon.enabled = showIcon;
+                if (showIcon)
+                {
+                    view.icon.sprite = iconSprite;
+                    view.icon.color = Color.white;
+                }
+            }
+
+            view.glyph.text = slot.IsEmpty || iconSprite != null ? string.Empty : CflItems.GetGlyph(slot.type);
             view.glyph.color = selected ? selectedGlyphColor : glyphColor;
             view.count.text = GetCountText(slot);
             view.count.color = selected ? selectedGlyphColor : glyphColor;
@@ -412,7 +580,7 @@ public class HotbarUI : MonoBehaviour
     private static string GetCountText(InventorySlot slot)
     {
         if (slot.IsEmpty) return string.Empty;
-        if (CflItems.AlwaysShowsCount(slot.type)) return slot.count.ToString();
-        return slot.count > 1 ? slot.count.ToString() : string.Empty;
+        // 有物品就显示数量（只有一个也显示 1）；空格子才不显示。
+        return slot.count.ToString();
     }
 }

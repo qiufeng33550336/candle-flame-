@@ -1,5 +1,5 @@
 /// <summary>
-/// 快捷栏里能装的东西。残页和糖不在这里：它们不占五格。
+/// 快捷栏里能装的东西。糖不在这里：它占左边独立的格子。
 /// 顺序和数量以后要加新道具时直接往后追加，别改已有值，免得场景里序列化的枚举错位。
 /// </summary>
 public enum CflItemType
@@ -9,6 +9,7 @@ public enum CflItemType
     EmptyBottle = 2,
     Knife = 3,
     Matchbox = 4,
+    Newspaper = 5,
 }
 
 /// <summary>手上正在生效的光源种类。PlayerHandLight 按它切不同档的亮度/范围/颜色。</summary>
@@ -25,6 +26,7 @@ public enum CflLightKind
 public static class CflItems
 {
     public const int MatchboxMaxCharges = 10;
+    public const int NewspaperMaxPages = 3;
 
     public static bool IsValid(CflItemType type)
     {
@@ -34,6 +36,7 @@ public static class CflItems
             case CflItemType.EmptyBottle:
             case CflItemType.Knife:
             case CflItemType.Matchbox:
+            case CflItemType.Newspaper:
                 return true;
             default:
                 return false;
@@ -49,6 +52,7 @@ public static class CflItems
             case CflItemType.EmptyBottle: return "瓶";
             case CflItemType.Knife: return "刀";
             case CflItemType.Matchbox: return "火";
+            case CflItemType.Newspaper: return "报";
             default: return string.Empty;
         }
     }
@@ -61,6 +65,7 @@ public static class CflItems
             case CflItemType.EmptyBottle: return "空瓶";
             case CflItemType.Knife: return "菜刀";
             case CflItemType.Matchbox: return "火柴盒";
+            case CflItemType.Newspaper: return "报纸";
             default: return string.Empty;
         }
     }
@@ -74,6 +79,7 @@ public static class CflItems
             case CflItemType.Matchbox: return MatchboxMaxCharges;
             case CflItemType.Candle:
             case CflItemType.Knife: return 1;
+            case CflItemType.Newspaper: return NewspaperMaxPages;
             default: return 0;
         }
     }
