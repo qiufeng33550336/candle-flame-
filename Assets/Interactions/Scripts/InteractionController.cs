@@ -23,6 +23,8 @@ namespace CandleFlame.Interactions
         public event Action<string, string> Report;
         public event Action<Vector3, GameObject> Impact;
         public event Action<bool> InspectionChanged;
+        /// <summary>火柴自然烧完时触发；用火柴去点东西而主动熄灭的不触发。</summary>
+        public event Action MatchExpired;
         public void SetInspection(bool active)
         {
             Suspend(active);
@@ -37,7 +39,7 @@ namespace CandleFlame.Interactions
         public bool Gamepad { get; private set; }
         public bool ExternalPrompt { get; private set; }
 
-        enum Move { None, Take, Door, Cross, Strike, Light, Hearth, Place, Retrieve, Kindle, Throw, Fill }
+        enum Move { None, Take, Door, Cross, Strike, Light, Hearth, Place, Retrieve, Kindle, Throw, Fill, Read }
         CharacterController body;
         InteractionHud hud;
         Transform eye, grip;
@@ -45,7 +47,8 @@ namespace CandleFlame.Interactions
         Vector3 footOffset;
         Goods shown;
         GameObject hand, match, matchFlame, glow;
-        Light lamp;
+        GameObject offhandCandle;
+        Goods offhandCandleGoods;
         FocusObject target, pending;
         Move holding;
         public bool IsHolding => holding != Move.None;
@@ -63,6 +66,7 @@ namespace CandleFlame.Interactions
         bool crossing, dead;
         PlayerInteraction shared;
         InputAction action;
+        InputAction useAction;
         public void Request(FocusObject item) => pending = item;
         void Start()
         {
@@ -81,13 +85,16 @@ namespace CandleFlame.Interactions
                 testControls = false;
                 reach = shared.MaxInteractionDistance;
                 action = GetComponent<PlayerMotor>().InputActions.FindAction("Gameplay/Interact", true);
+                useAction = GetComponent<PlayerMotor>().InputActions.FindAction("Gameplay/ItemUse", true);
+                useAction.Enable();
                 suspend = new Behaviour[] { GetComponent<PlayerLook>(), GetComponent<PlayerMotor>(), shared };
             }
-            lamp = new GameObject("Portable light").AddComponent<Light>();
-            lamp.transform.SetParent(grip, false);
-            lamp.color = new Color(1,.62f,.26f);
-            lamp.enabled = false;
             SyncHand();
+        }
+
+        void OnEnable()
+        {
+            if (useAction != null) useAction.Enable();
         }
 
         [SerializeField, Range(0, 40)] float knifeForwardTilt = 16f;
@@ -117,12 +124,49 @@ namespace CandleFlame.Interactions
                 }
             }
             bool candle = shown != null && shown.lit;
-            if (candle && !glow) glow = Instantiate(flamePrefab, hand.transform);
+            if (candle && !glow) glow = SpawnCandleFlame(hand.transform);
             if (!candle && glow) Destroy(glow);
+            SyncOffhandCandle();
             if (!Busy) SyncMatch();
-            lamp.enabled = MatchTime > 0 && !candle;
-            lamp.range = (candle ? 3 : 1.4f) * unit;
-            lamp.intensity = (candle ? 2 : .9f) * unit * unit;
+        }
+
+        // 火焰预制体是火柴/蜡烛共用的：给蜡烛实例的光切到更亮的蜡烛档。
+        GameObject SpawnCandleFlame(Transform parent)
+        {
+            var flame = Instantiate(flamePrefab, parent);
+            var fire = flame.GetComponent<global::CflMatchLight>();
+            if (fire != null) fire.UseCandlePreset();
+            return flame;
+        }
+
+        // 主手换到别的东西时，把还点着的蜡烛放到副手；位置和“火柴换到副手”那个点一样（matchHome 的镜像）。
+        void SyncOffhandCandle()
+        {
+            bool mainIsLitCandle = shown != null && shown.item == Item.Candle && shown.lit;
+            Goods source = null;
+            if (!mainIsLitCandle)
+            {
+                for (int i = 0; i < bag.Slots.Count; i++)
+                {
+                    Goods g = bag.Slots[i];
+                    if (g != null && g.item == Item.Candle && g.lit && !ReferenceEquals(g, shown))
+                    {
+                        source = g;
+                        break;
+                    }
+                }
+            }
+
+            if (ReferenceEquals(source, offhandCandleGoods) && (source == null || offhandCandle != null)) return;
+            if (offhandCandle) Destroy(offhandCandle);
+            offhandCandle = null;
+            offhandCandleGoods = source;
+            if (source == null) return;
+
+            offhandCandle = Instantiate(Model(source), grip);
+            offhandCandle.transform.SetLocalPositionAndRotation(
+                new Vector3(-matchHome.x, matchHome.y, matchHome.z), Quaternion.identity);
+            SpawnCandleFlame(offhandCandle.transform);
         }
 
         void SyncMatch()
@@ -139,6 +183,9 @@ namespace CandleFlame.Interactions
                 }
             }
             if (!match) match = Instantiate(matchPrefab, grip);
+            // 副手已经有蜡烛了就让出同一个位置：火柴模型先藏起来（MatchTime 照样走），没蜡烛时再显示。
+            bool hiddenByOffhandCandle = !selected && offhandCandle != null;
+            if (match.activeSelf == hiddenByOffhandCandle) match.SetActive(!hiddenByOffhandCandle);
             // Keep an already lit match clear of a newly equipped candle.
             Vector3 position = matchHome;
             if (!selected) position.x = -position.x;
@@ -151,11 +198,18 @@ namespace CandleFlame.Interactions
         void Update()
         {
             if (dead || hud.Inspecting || Time.timeScale == 0) return;
-            MatchTime = Mathf.Max(0, MatchTime - Time.deltaTime);
-            if (bag.Held is Goods g && g.lit)
+            if (MatchTime > 0f)
             {
+                MatchTime = Mathf.Max(0f, MatchTime - Time.deltaTime);
+                if (MatchTime <= 0f) MatchExpired?.Invoke();
+            }
+            // 点着的蜡烛不管在主手还是副手都要继续烧；以前只烧 bag.Held 那根，换手就停表了。
+            for (int i = bag.Slots.Count - 1; i >= 0; i--)
+            {
+                Goods g = bag.Slots[i];
+                if (g == null || g.item != Item.Candle || !g.lit) continue;
                 g.remaining -= Time.deltaTime;
-                if (g.remaining <= 0)
+                if (g.remaining <= 0f)
                 {
                     g.lit = false;
                     bag.Remove(g);
@@ -166,8 +220,6 @@ namespace CandleFlame.Interactions
             if (Busy) return;
             if (testControls) Walk();
             if (IsHolding) return;
-            for (int i = 0; i < bag.Slots.Count; i++)
-                if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i))) bag.Select(i);
             SyncHand();
             if ((Input.GetKeyDown(KeyCode.Tab) || InteractionHud.OpenArchive) && archive.Count > 0)
                 hud.Show(archive[archive.Count - 1], InteractionHud.OpenArchive);
@@ -218,9 +270,10 @@ namespace CandleFlame.Interactions
                 var current = shared.CurrentInteractable;
                 focus = current as FocusObject;
                 ExternalPrompt = current != null;
-                down = focus ? pending == focus : action.WasPerformedThisFrame();
+                // F 只负责和场景里的东西交互；手里道具的使用走鼠标左键（useAction）。
+                down = focus && pending == focus;
                 pending = null;
-                pressed = action.IsPressed();
+                pressed = focus && action.IsPressed();
                 Gamepad = InputDeviceTracker.LastWasGamepad;
                 if (PlayerInteraction.InteractionLocked || (current != null && !focus))
                 {
@@ -239,6 +292,23 @@ namespace CandleFlame.Interactions
 
             var choice = Choose(focus, out string label);
             Prompt = focus ? label : null;
+
+            // 使用物品：鼠标左键、点了就生效，不再长按蓄力。报纸等同按 Tab 打开档案查看器。
+            if (useAction != null && useAction.WasPerformedThisFrame())
+            {
+                Move itemChoice = Choose(null, out string itemLabel);
+                if (itemChoice == Move.Read)
+                {
+                    if (archive.Count > 0) hud.Show(archive[archive.Count - 1], false);
+                    return;
+                }
+                if (itemChoice == Move.Strike || itemChoice == Move.Light || itemChoice == Move.Throw)
+                {
+                    StartCoroutine(Animate(itemChoice, null));
+                    return;
+                }
+            }
+
             if (choice == Move.Cross)
             {
                 if (cross && focus.anchor && focus.opposite) StartCoroutine(Traverse(focus));
@@ -339,6 +409,12 @@ namespace CandleFlame.Interactions
                 }
             }
             if (shown?.item == Item.Bottle) { label = "投掷酒瓶"; return Move.Throw; }
+            if (shown?.item == Item.Document)
+            {
+                if (archive.Count <= 0) return Move.None;
+                label = "阅读报纸";
+                return Move.Read;
+            }
             if (shown?.item == Item.Matches && MatchTime <= 0)
             {
                 return canStrike ? Move.Strike : Move.None;
@@ -556,7 +632,7 @@ namespace CandleFlame.Interactions
                 var model = Instantiate(Model(stand.goods),stand.anchor);
                 if (stand.goods.lit)
                 {
-                    Instantiate(flamePrefab,model.transform);
+                    SpawnCandleFlame(model.transform);
                     if (!stand.everLit)
                     {
                         stand.everLit = true;
@@ -736,6 +812,7 @@ namespace CandleFlame.Interactions
 
         void OnDisable()
         {
+            if (useAction != null) useAction.Disable();
             if (body) Interrupt(dead);
         }
     }

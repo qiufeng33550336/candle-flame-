@@ -114,15 +114,71 @@ public static class CFLPlayerSetup
         if (player.GetComponent<InteractionPromptUI>() == null)
             Undo.AddComponent<InteractionPromptUI>(player);
 
-        // 临时测试用：Play 时自动创建一盏手持 Point Light
-        if (player.GetComponent<PlayerHandLight>() == null)
-            Undo.AddComponent<PlayerHandLight>(player);
+        // 五格快捷栏 + 接 InteractionController 的 InventoryPort 适配器（不再加 PlayerItemController）
+        ConfigureInventoryBridge(player);
 
         EditorUtility.SetDirty(player);
         EditorSceneManager.MarkSceneDirty(scene);
         Selection.activeGameObject = player;
 
-        Debug.Log("CFL Setup：Player 已配好 —— CharacterController / PlayerMotor / PlayerLook / PlayerStamina / StaminaHUD / PlayerInteraction / InteractionPromptUI / PlayerHandLight 都加上了。记得 Ctrl+S 保存场景。");
+        Debug.Log("CFL Setup：Player 已配好 —— CharacterController / PlayerMotor / PlayerLook / PlayerStamina / StaminaHUD / PlayerInteraction / InteractionPromptUI / Inventory / HotbarUI / CflInventoryAdapter 都加上了。记得 Ctrl+S 保存场景。");
+    }
+
+    /// <summary>只给当前场景的 Player 挂五格物品栏，并把它的 Inventory 接到 InteractionController 的 InventoryPort 上。</summary>
+    [MenuItem("CFL/Setup Inventory Bridge (五格物品栏接火柴)")]
+    public static void SetupInventoryBridge()
+    {
+        var player = GameObject.FindGameObjectWithTag("Player");
+        if (player == null)
+        {
+            Debug.LogError("CFL Setup：当前场景里找不到 Tag 为 Player 的物体。");
+            return;
+        }
+
+        ConfigureInventoryBridge(player);
+        var scene = EditorSceneManager.GetActiveScene();
+        EditorSceneManager.MarkSceneDirty(scene);
+        Selection.activeGameObject = player;
+        Debug.Log("CFL Setup：Player 已加好 Inventory / HotbarUI / CflInventoryAdapter，InteractionController.bag 已指到适配器。记得 Ctrl+S 保存场景。");
+    }
+
+    private static void ConfigureInventoryBridge(GameObject player)
+    {
+        var inventory = player.GetComponent<Inventory>();
+        if (inventory == null)
+            inventory = Undo.AddComponent<Inventory>(player);
+
+        var hotbar = player.GetComponent<HotbarUI>();
+        if (hotbar == null)
+            hotbar = Undo.AddComponent<HotbarUI>(player);
+
+        var adapter = player.GetComponent<CflInventoryAdapter>();
+        if (adapter == null)
+            adapter = Undo.AddComponent<CflInventoryAdapter>(player);
+
+        var controller = player.GetComponent<CandleFlame.Interactions.InteractionController>();
+        var adapterSo = new SerializedObject(adapter);
+        adapterSo.FindProperty("inventory").objectReferenceValue = inventory;
+        adapterSo.FindProperty("controller").objectReferenceValue = controller;
+        adapterSo.ApplyModifiedProperties();
+
+        var hotbarSo = new SerializedObject(hotbar);
+        hotbarSo.FindProperty("inventory").objectReferenceValue = inventory;
+        hotbarSo.FindProperty("matchState").objectReferenceValue = adapter;
+        hotbarSo.ApplyModifiedProperties();
+
+        if (controller != null)
+        {
+            var controllerSo = new SerializedObject(controller);
+            controllerSo.FindProperty("bag").objectReferenceValue = adapter;
+            controllerSo.ApplyModifiedProperties();
+        }
+
+        Undo.RecordObject(hotbar, "Setup CFL Inventory Bridge");
+        Undo.RecordObject(adapter, "Setup CFL Inventory Bridge");
+        EditorUtility.SetDirty(hotbar);
+        EditorUtility.SetDirty(adapter);
+        EditorUtility.SetDirty(inventory);
     }
 }
 #endif

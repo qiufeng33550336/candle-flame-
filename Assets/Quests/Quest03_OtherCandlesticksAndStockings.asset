@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a69976dee2a04b77aeb71ec67e446370, type: 3}
+  m_Name: Quest03_OtherCandlesticksAndStockings
+  m_EditorClassIdentifier: 
+  questId: remaining_candlesticks_and_stockings
+  title: 点亮剩余的烛台，将所有袜子放入糖果
+  description: 
+  totalProgress: 1
+  nextQuest: {fileID: 11400000, guid: 9d632d0d860e4487ae60638a344fa875, type: 2}
+  autoStartNextQuest: 1
