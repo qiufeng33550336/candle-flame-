@@ -19,6 +19,7 @@ namespace CandleFlame.Interactions
         float previousTime;
         CursorLockMode previousCursor;
         bool previousVisible, usingPad;
+        int recaptureCursorFrames;
         int openedFrame;
         float maxScroll;
         GUIStyle bodyStyle;
@@ -78,8 +79,9 @@ namespace CandleFlame.Interactions
             previousVisible = Cursor.visible;
             player.SetInspection(true);
             Time.timeScale = 0;
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
+            // 阅读档案时不放出鼠标：继续锁住并隐藏，免得光标在画面上乱跑。
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
             surface = new RenderTexture(768,768,24);
             display = new GameObject("Inspection").AddComponent<Camera>();
             display.transform.position = new Vector3(0,-200,0);
@@ -120,12 +122,20 @@ namespace CandleFlame.Interactions
             Cursor.lockState = previousCursor;
             Cursor.visible = previousVisible;
             player.SetInspection(false);
+            // Unity 编辑器的 Game 视图会在按 Esc 时自己解锁鼠标；关完档案后再抢回来两帧，免得编辑器把锁覆盖掉。
+            if (previousCursor == CursorLockMode.Locked) recaptureCursorFrames = 2;
         }
 
         void Update()
         {
             if (!Inspecting)
             {
+                if (recaptureCursorFrames > 0)
+                {
+                    Cursor.lockState = previousCursor;
+                    Cursor.visible = previousVisible;
+                    recaptureCursorFrames--;
+                }
                 while (notices.Count > 0 && notices[0].expires <= Time.time) notices.RemoveAt(0);
                 Tick(lines,ref lineTime,3.8f);
                 if (last != player.Progress) Paint(player.Progress);
@@ -166,6 +176,9 @@ namespace CandleFlame.Interactions
             }
             float dt = Mathf.Min(Time.unscaledDeltaTime,.05f);
             scroll.y = Mathf.Clamp(scroll.y - Mathf.Clamp(vertical,-1,1)*440*dt,0,maxScroll);
+            // 鼠标被锁在屏幕中间时，滚轮照样直接滚报纸文本（原来靠指针在右半页才滚）。
+            if (document.item == Item.Document && Mathf.Abs(Input.mouseScrollDelta.y) > 0.0001f)
+                scroll.y = Mathf.Clamp(scroll.y + Input.mouseScrollDelta.y * 20f, 0, maxScroll);
             replica.transform.Rotate(Vector3.up,-turn.x*135*dt,Space.World);
             replica.transform.Rotate(Vector3.right,turn.y*135*dt,Space.World);
             display.orthographicSize = Mathf.Clamp(display.orthographicSize-zoom*.35f*dt,.12f,.65f);
@@ -174,7 +187,7 @@ namespace CandleFlame.Interactions
                 replica.transform.Rotate(Vector3.up,-Input.GetAxis("Mouse X")*6,Space.World);
                 replica.transform.Rotate(Vector3.right,Input.GetAxis("Mouse Y")*6,Space.World);
             }
-            if (Input.mousePosition.x < Screen.width*.55f)
+            if (document.item != Item.Document && Input.mousePosition.x < Screen.width*.55f)
                 display.orthographicSize = Mathf.Clamp(display.orthographicSize-Input.mouseScrollDelta.y*.03f,.12f,.65f);
             if (Input.GetMouseButtonDown(1) || OpenHeld)
             {
@@ -267,8 +280,9 @@ namespace CandleFlame.Interactions
             if (!player.IsHolding)
                 Label(new Rect(32,22,320,40),player.Gamepad ? "Y 查看文件" : "Tab 查看文件",18);
             string prompt = player.Prompt;
-            if (!player.ExternalPrompt)
-                Label(new Rect(600,328,80,64),prompt==null || prompt.StartsWith("空格") ? "·" : player.Gamepad?"A":"F",24,true);
+            // 只在真要显示按键时才画；不显示无提示时的「·」中心点。
+            if (!player.ExternalPrompt && prompt != null && !prompt.StartsWith("空格"))
+                Label(new Rect(600,328,80,64), player.Gamepad ? "A" : "F", 24, true);
             if (prompt!=null) Label(new Rect(390,404,500,40),prompt,20,true);
             if (player.Progress>0) GUI.DrawTexture(new Rect(600,320,80,80),ring);
         }
