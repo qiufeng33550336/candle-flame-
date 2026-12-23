@@ -1,9 +1,12 @@
 using UnityEngine;
+using UnityEngine.AI;
 
 /// <summary>
 /// 敌人移动与「玩家是否看向敌人」的检测。
 /// 由 MoveState / StayState 每帧调用 Move()：按距离在 fastSpeed / lowSpeed 之间选目标速度，
 /// curSpeed 平滑加减速（加速 2 秒内、减速 1 秒内）。
+/// 追玩家时通过 Enemy_Navigation 的运行时 NavMesh 求路径，沿路点绕过墙等障碍物；
+/// 寻路不可用或没路时自动退回原来的直线追击。
 /// 移动时由 PlayMoveSound() 播放木头关节声，3D 音源远小近大做距离提示。
 /// </summary>
 public class Enemy_Move : MonoBehaviour
@@ -67,6 +70,31 @@ public class Enemy_Move : MonoBehaviour
     [Tooltip("移动时身体平滑转向玩家的速度。停下后身体不再转，只由 Enemy_Animation 转头部。")]
     [SerializeField] private float bodyTurnSpeed = 180f;
 
+    [Header("寻路（绕过障碍物）")]
+    [InspectorName("启用寻路")]
+    [Tooltip("勾选后运行时自动烘焙一块 NavMesh，按路径绕开墙等障碍物追玩家；取消勾选就退回直线追击。")]
+    [SerializeField] private bool usePathfinding = true;
+
+    [InspectorName("重新寻路间隔（秒）")]
+    [Tooltip("每隔多少秒重新算一次到玩家的路径，玩家移动时也能及时跟上。")]
+    [Min(0.02f)]
+    [SerializeField] private float repathInterval = 0.2f;
+
+    [InspectorName("路点到达距离")]
+    [Tooltip("离当前路点多近就算到达、切到下一个路点。太小容易贴着墙走，太大可能抄近道撞墙。")]
+    [Min(0.5f)]
+    [SerializeField] private float waypointReachDistance = 14f;
+
+    [InspectorName("寻路代理半径余量")]
+    [Tooltip("烘焙 NavMesh 用的代理半径 = 角色控制器半径 + 这个余量，让路径离墙远一点，避免擦墙卡住。")]
+    [Min(0f)]
+    [SerializeField] private float pathAgentRadiusMargin = 3f;
+
+    [InspectorName("寻路体素大小")]
+    [Tooltip("NavMesh 体素大小：越小路径越精细但烘焙越慢。场景放大了，默认 5 足够。")]
+    [Min(0.5f)]
+    [SerializeField] private float pathVoxelSize = 5f;
+
     [Header("视野检测（玩家看向敌人）")]
     [InspectorName("最远视距")]
     [Tooltip("玩家在多少距离以内看到敌人才算「看向它」（场景单位）。小于等于 0 表示不限距离。")]
@@ -113,6 +141,9 @@ public class Enemy_Move : MonoBehaviour
     [SerializeField] private float soundMaxDistance = 1400f;
 
     private const float MoveSoundMinSpeed = 1f;
+    private const int MaxPathCorners = 64;
+    private const float PathOriginTeleportDistance = 60f;
+    private const float PathTargetMovedDistance = 40f;
 
     private Enemy_ enemy;
     private Camera playerCamera;
@@ -120,6 +151,17 @@ public class Enemy_Move : MonoBehaviour
     private IPlayerViewDetector playerViewDetector;
     private float verticalVelocity;
     private float stepTimer;
+
+    // 寻路
+    private NavMeshPath navPath;
+    private Vector3[] pathCorners;
+    private int pathCornerCount;
+    private int pathCornerIndex;
+    private float repathTimer;
+    private Vector3 lastPathOrigin;
+    private Vector3 lastPathTarget;
+    private int lastPathVersion;
+    private bool hasPath;
 
     /// <summary>当前实际移动速度。</summary>
     public float CurrentSpeed => curSpeed;
@@ -146,6 +188,19 @@ public class Enemy_Move : MonoBehaviour
         tarSpeed = 0f;
         verticalVelocity = 0f;
         stepTimer = 0f;
+
+        navPath = new NavMeshPath();
+        pathCorners = new Vector3[MaxPathCorners];
+        pathCornerCount = 0;
+        pathCornerIndex = 0;
+        repathTimer = 0f;
+        hasPath = false;
+    }
+
+    private void Start()
+    {
+        // 场景里的物体都加载完后再烘焙 NavMesh（寻路不可用时 Move 会自动退回直线追击）
+        EnsureNavigationReady();
     }
 
     /// <summary>由 Enemy_ 调用，把玩家引用同步进来。</summary>
@@ -183,9 +238,10 @@ public class Enemy_Move : MonoBehaviour
             return;
         }
 
-        Vector3 direction = toTarget / distance;
+        // 有路径就朝下一个路点走（绕过障碍物），没有就朝玩家直线走
+        Vector3 direction = GetMoveDirection(toTarget / distance);
 
-        // 移动时身体平滑转向玩家；停下后不转身体，交给头部转向
+        // 移动时身体平滑朝向实际前进方向；停下后不转身体，交给头部转向
         Quaternion lookRotation = Quaternion.LookRotation(direction, Vector3.up);
         transform.rotation = Quaternion.RotateTowards(transform.rotation, lookRotation, bodyTurnSpeed * Time.deltaTime);
 
@@ -249,6 +305,107 @@ public class Enemy_Move : MonoBehaviour
             float decelRate = topSpeed / Mathf.Max(0.01f, decelerateTime);
             curSpeed = Mathf.MoveTowards(curSpeed, tarSpeed, decelRate * Time.deltaTime);
         }
+    }
+
+    /// <summary>
+    /// 拿到这一帧的移动方向：优先沿 NavMesh 路径的下一个路点走，绕开障碍物；
+    /// 寻路不可用、没找到路或已经走完所有路点时退回 directDirection（朝玩家直线）。
+    /// </summary>
+    private Vector3 GetMoveDirection(Vector3 directDirection)
+    {
+        if (!usePathfinding || target == null)
+            return directDirection;
+
+        if (!EnsureNavigationReady())
+            return directDirection;
+
+        UpdatePathIfNeeded();
+        if (!hasPath || pathCornerCount <= 1)
+            return directDirection;
+
+        Vector3 position = transform.position;
+        while (pathCornerIndex < pathCornerCount)
+        {
+            Vector3 toCorner = pathCorners[pathCornerIndex] - position;
+            toCorner.y = 0f;
+
+            if (toCorner.sqrMagnitude <= waypointReachDistance * waypointReachDistance)
+            {
+                pathCornerIndex++;
+                continue;
+            }
+
+            return toCorner.normalized;
+        }
+
+        return directDirection;
+    }
+
+    private bool EnsureNavigationReady()
+    {
+        if (!usePathfinding || target == null) return false;
+
+        float radius = controller != null ? controller.radius : 12.5f;
+        float height = controller != null ? controller.height : 50f;
+        float climb = controller != null ? controller.stepOffset : 5f;
+        float slope = controller != null ? controller.slopeLimit : 45f;
+
+        Enemy_Navigation.AgentParams p = new Enemy_Navigation.AgentParams
+        {
+            radius = radius + pathAgentRadiusMargin,
+            height = height + 2f,
+            climb = climb,
+            slope = slope,
+            voxelSize = pathVoxelSize
+        };
+        return Enemy_Navigation.EnsureReady(transform.position, target.position, p);
+    }
+
+    private void UpdatePathIfNeeded()
+    {
+        Vector3 position = transform.position;
+        Vector3 targetPosition = target.position;
+
+        repathTimer -= Time.deltaTime;
+        bool needRepath = !hasPath
+            || repathTimer <= 0f
+            || lastPathVersion != Enemy_Navigation.Version
+            || (position - lastPathOrigin).sqrMagnitude > PathOriginTeleportDistance * PathOriginTeleportDistance
+            || (targetPosition - lastPathTarget).sqrMagnitude > PathTargetMovedDistance * PathTargetMovedDistance;
+
+        if (needRepath)
+            RecalculatePath();
+    }
+
+    private void RecalculatePath()
+    {
+        repathTimer = repathInterval;
+        lastPathOrigin = transform.position;
+        lastPathTarget = target.position;
+        lastPathVersion = Enemy_Navigation.Version;
+
+        hasPath = false;
+        pathCornerCount = 0;
+        pathCornerIndex = 0;
+
+        if (navPath == null) navPath = new NavMeshPath();
+        if (pathCorners == null) pathCorners = new Vector3[MaxPathCorners];
+
+        float sampleDistance = controller != null ? Mathf.Max(40f, controller.radius * 4f) : 50f;
+        int count;
+        if (!Enemy_Navigation.TryCalculatePath(transform.position, target.position, navPath, pathCorners, out count, sampleDistance))
+            return;
+
+        pathCornerCount = Mathf.Min(count, pathCorners.Length);
+        pathCornerIndex = 1; // corner[0] 是寻路起点本身，直接从第一个拐点开始走
+        if (pathCornerIndex >= pathCornerCount)
+        {
+            pathCornerCount = 0;
+            pathCornerIndex = 0;
+            return;
+        }
+
+        hasPath = true;
     }
 
     /// <summary>

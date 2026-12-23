@@ -104,6 +104,26 @@ public class Enemy_Animation : MonoBehaviour
         headTransform.localRotation = Quaternion.RotateTowards(headTransform.localRotation, neutralLocalRotation, headResetSpeed * Time.deltaTime);
     }
 
+    /// <summary>
+    /// 切换模型后重新绑定头部骨骼：只在 modelRoot 这一个模型下找骨头，
+    /// 避免找到另一个已隐藏模型的骨骼，同时记录新模型的中立头部朝向。
+    /// </summary>
+    public void RefreshHead(Transform modelRoot)
+    {
+        Transform searchRoot = modelRoot != null ? modelRoot : transform;
+        headTransform = FindHead(searchRoot);
+        if (headTransform != null)
+        {
+            neutralLocalRotation = headTransform.localRotation;
+            warnedMissingHead = false;
+        }
+        else if (!warnedMissingHead)
+        {
+            warnedMissingHead = true;
+            Debug.LogWarning("Enemy_Animation：换模型后没有找到头部 Transform（模型需要包含名字带 Head 的骨骼），头部转向不会生效。", this);
+        }
+    }
+
     private static Transform FindHead(Transform root)
     {
         // 优先在 SkinnedMeshRenderer 的骨骼里找：人偶模型自带 Mixamo 骨骼，
