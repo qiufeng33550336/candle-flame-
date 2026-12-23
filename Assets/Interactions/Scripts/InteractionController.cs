@@ -49,6 +49,25 @@ namespace CandleFlame.Interactions
         GameObject hand, match, matchFlame, glow;
         GameObject offhandCandle;
         Goods offhandCandleGoods;
+        [Header("第一人称手模（试作）")]
+        [SerializeField] GameObject rightHandPrefab, leftHandPrefab;
+        [Tooltip("grip 本地单位下手腕到中指尖的长度（场景里约等于米）")]
+        [SerializeField] float handLength = .18f;
+        [SerializeField] float handInwardYaw = 15f;
+        [SerializeField] float handPitch, handRoll;
+        [Tooltip("缩手时往下缩多少（grip 本地单位，约等于米）")]
+        [SerializeField] float handRetractDistance = .3f;
+        [SerializeField, Min(0f)] float handExtendSeconds = .16f;
+        [SerializeField, Min(0f)] float handRetractSeconds = .11f;
+        [SerializeField] Vector3 rightPalmOffset = new Vector3(0f, -.065f, -.02f);
+        [SerializeField] Vector3 leftPalmOffset = new Vector3(0f, -.065f, -.02f);
+        [Header("握持·右手主手（全 0 = 当前默认）")]
+        [SerializeField] HandGripPreset candleGrip, bottleGrip, knifeGrip, paperGrip,
+            matchstickGrip, candyGrip;
+        [Header("握持·左手副手（光源分开调；全 0 = 当前默认）")]
+        [SerializeField] HandGripPreset leftCandleGrip, leftMatchstickGrip, leftMatchboxGrip;
+        CflHandRig rightHandRig, leftHandRig;
+        bool wasCarrying;   // 上一帧是不是处在放糖那种临时拿着糖的状态
         FocusObject target, pending;
         Move holding;
         public bool IsHolding => holding != Move.None;
@@ -89,6 +108,7 @@ namespace CandleFlame.Interactions
                 useAction.Enable();
                 suspend = new Behaviour[] { GetComponent<PlayerLook>(), GetComponent<PlayerMotor>(), shared };
             }
+            CreateHands();
             SyncHand();
         }
 
@@ -195,6 +215,116 @@ namespace CandleFlame.Interactions
 
         public GameObject Model(Goods g) => g.displayPrefab ? g.displayPrefab : props[(int)g.item];
 
+        void CreateHands()
+        {
+            // 场景里已经挂在 Main Camera 下的两只手直接收编，免得再实例化出一双重复的手。
+            // 没有的话退回序列化引用，再退回按路径加载 FBX（编辑器里先跑用）。
+            GameObject rightModel = rightHandPrefab ? rightHandPrefab : FindSceneHand("右_圣诞袖");
+            GameObject leftModel = leftHandPrefab ? leftHandPrefab : FindSceneHand("左_圣诞袖");
+            if (!rightModel) rightModel = LoadHandPrefab("右_圣诞袖");
+            if (!leftModel) leftModel = LoadHandPrefab("左_圣诞袖");
+            if (!rightModel || !leftModel)
+                Debug.LogWarning("[CFL] 手模没加载到：确认 Assets/模型资源/手模_圣诞袖试作 下的两个 FBX 已导入。");
+            if (rightModel)
+                rightHandRig = new CflHandRig(rightModel, grip, "RightHand", false,
+                    handLength, rightPalmOffset, handInwardYaw, handPitch, handRoll,
+                    handRetractDistance, handExtendSeconds, handRetractSeconds);
+            if (leftModel)
+                leftHandRig = new CflHandRig(leftModel, grip, "LeftHand", true,
+                    handLength, leftPalmOffset, handInwardYaw, handPitch, handRoll,
+                    handRetractDistance, handExtendSeconds, handRetractSeconds);
+        }
+
+        GameObject FindSceneHand(string name)
+        {
+            foreach (Transform t in eye.GetComponentsInChildren<Transform>(true))
+                if (t.name == name) return t.gameObject;
+            return null;
+        }
+
+        static GameObject LoadHandPrefab(string fileName)
+        {
+#if UNITY_EDITOR
+            return UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                "Assets/模型资源/手模_圣诞袖试作/" + fileName + ".fbx");
+#else
+            return null;
+#endif
+        }
+
+        static bool Alive(GameObject go) => go != null && go.activeInHierarchy;
+
+        // 使用物品的动画都只挪具体那个物品实例，这里让手跟上这次动作真正的“主角”：
+        // 主手拿的物品/火柴；放糖时是糖；副手的火柴或蜡烛。空着的那个手整只藏掉。
+        void UpdateHands()
+        {
+            bool carrying = Alive(moving);   // 放糖时临时抓着糖，跟得紧，不走缩手→伸手
+            Transform right = null;
+            HandGripKind rightKind = HandGripKind.None;
+            if (carrying) { right = moving.transform; rightKind = HandGripKind.Candy; }
+            else if (shown != null && shown.item == Item.Matches)
+            {
+                if (Alive(match)) { right = match.transform; rightKind = HandGripKind.Matchstick; }
+            }
+            else if (Alive(hand))
+            {
+                right = hand.transform;
+                rightKind = shown != null ? GripKindFor(shown.item) : HandGripKind.None;
+            }
+
+            Transform left = null;
+            HandGripKind leftKind = HandGripKind.None;
+            if (Alive(strikingBox)) { left = strikingBox.transform; leftKind = HandGripKind.Matchbox; }
+            else if ((shown == null || shown.item != Item.Matches) && Alive(match))
+            {
+                left = match.transform; leftKind = HandGripKind.Matchstick;
+            }
+            else if (Alive(offhandCandle)) { left = offhandCandle.transform; leftKind = HandGripKind.Candle; }
+
+            // 开始/结束放糖都直接贴（不把手上原物品跟着缩下去），之后正常切换才走缩手→伸手。
+            if (rightHandRig != null) rightHandRig.Follow(right, GripFor(rightKind), !carrying && !wasCarrying);
+            if (leftHandRig != null) leftHandRig.Follow(left, GripForLeft(leftKind), true);
+            wasCarrying = carrying;
+        }
+
+        HandGripPreset GripFor(HandGripKind kind)
+        {
+            switch (kind)
+            {
+                case HandGripKind.Candle: return candleGrip;
+                case HandGripKind.Bottle: return bottleGrip;
+                case HandGripKind.Knife: return knifeGrip;
+                case HandGripKind.Paper: return paperGrip;
+                case HandGripKind.Matchstick: return matchstickGrip;
+                case HandGripKind.Candy: return candyGrip;
+                default: return default(HandGripPreset);
+            }
+        }
+
+        // 副手会拿到的三种模型：副手点燃的蜡烛、副手点着的火柴、划火柴那一下的火柴盒。
+        HandGripPreset GripForLeft(HandGripKind kind)
+        {
+            switch (kind)
+            {
+                case HandGripKind.Candle: return leftCandleGrip;
+                case HandGripKind.Matchstick: return leftMatchstickGrip;
+                case HandGripKind.Matchbox: return leftMatchboxGrip;
+                default: return default(HandGripPreset);
+            }
+        }
+
+        static HandGripKind GripKindFor(Item item)
+        {
+            switch (item)
+            {
+                case Item.Candle: return HandGripKind.Candle;
+                case Item.Bottle: return HandGripKind.Bottle;
+                case Item.Knife: return HandGripKind.Knife;
+                case Item.Document: return HandGripKind.Paper;
+                default: return HandGripKind.None;
+            }
+        }
+
         void Update()
         {
             if (dead || hud.Inspecting || Time.timeScale == 0) return;
@@ -242,6 +372,7 @@ namespace CandleFlame.Interactions
 
         void LateUpdate()
         {
+            UpdateHands();
             if (dead || Busy || hud.Inspecting || Time.timeScale == 0)
             {
                 pending = null;
@@ -360,6 +491,10 @@ namespace CandleFlame.Interactions
             return null;
         }
 
+        // 只有真正拿在副手（左手）里的那根点燃火柴才算：主手选中的火柴不算，被副手蜡烛顶掉、藏起来的火柴也不算。
+        bool HasOffhandLitMatch() =>
+            MatchTime > 0f && shown?.item != Item.Matches && Alive(match);
+
         Move Choose(FocusObject f, out string label)
         {
             label = null;
@@ -399,7 +534,7 @@ namespace CandleFlame.Interactions
                             label = candle ? "放置蜡烛" : "需要蜡烛";
                             return candle ? Move.Place : Move.None;
                         }
-                        if (!f.goods.lit && canStrike && (shown?.item == Item.Matches || MatchTime > 0))
+                        if (!f.goods.lit && HasOffhandLitMatch())
                         {
                             label = "点燃烛台";
                             return Move.Kindle;
@@ -417,9 +552,11 @@ namespace CandleFlame.Interactions
             }
             if (shown?.item == Item.Matches && MatchTime <= 0)
             {
+                // 副手（左手）正持有（副手）蜡烛时不能划火柴；以后要做“用蜡烛点燃火柴”再另加规则。
+                if (Alive(offhandCandle)) return Move.None;
                 return canStrike ? Move.Strike : Move.None;
             }
-            if (candle && !shown.lit && canStrike)
+            if (candle && !shown.lit && HasOffhandLitMatch())
             { label = "点燃蜡烛"; return Move.Light; }
             return Move.None;
         }
