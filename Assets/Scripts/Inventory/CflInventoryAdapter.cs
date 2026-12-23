@@ -265,7 +265,25 @@ public class CflInventoryAdapter : InventoryPort
     public override bool TryAdd(Goods goods)
     {
         if (!CanAdd(goods) || !TryToType(goods.item, out CflItemType type)) return false;
-        return inventory.AddItem(type, AmountOf(goods)) == 0;
+        int candleSlot = -1;
+        if (goods.item == Item.Candle)
+        {
+            for (int i = 0; i < Inventory.SlotCount; i++)
+            {
+                if (!inventory.Slots[i].IsEmpty) continue;
+                candleSlot = i;
+                break;
+            }
+        }
+
+        if (inventory.AddItem(type, AmountOf(goods)) != 0) return false;
+        if (candleSlot >= 0)
+        {
+            // Candles do not stack. Keep their flame, remaining time and model on pickup or retrieval.
+            goodsBySlot[candleSlot] = goods;
+            RefreshSlots();
+        }
+        return true;
     }
 
     public override bool Remove(Goods goods)

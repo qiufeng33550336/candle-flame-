@@ -23,7 +23,7 @@ namespace CandleFlame.Interactions
         public override bool Remove(Goods goods)
         {
             if (!slots.Remove(goods)) return false;
-            if (Held == goods) Select(0);
+            if (Held == goods) held = slots.Count > 0 ? slots[0] : null;
             return true;
         }
         public override void Select(int index)

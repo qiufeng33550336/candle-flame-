@@ -127,7 +127,7 @@ public class PlayerInteraction : MonoBehaviour
 
         foreach (var candidate in candidateBuffer)
         {
-            if (!candidate.isActiveAndEnabled) continue;
+            if (candidate == null || !candidate.isActiveAndEnabled) continue;
             if (!(candidate is IInteractable interactable)) continue;
             if (!interactable.IsInteractable) continue;
 
