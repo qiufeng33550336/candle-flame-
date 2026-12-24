@@ -20,8 +20,8 @@ namespace CandleFlame.Interactions
         public bool UsesTraversalKey => kind == Kind.Window || kind == Kind.Tunnel;
         public bool Open { get; private set; }
         public bool Moving { get; private set; }
-        Quaternion shut, goal;
-        float speed;
+        Quaternion shut, swingStart, goal;
+        float swingElapsed;
 
         public override void OnInteract()
         {
@@ -36,28 +36,31 @@ namespace CandleFlame.Interactions
 
         public void Swing(Vector3 viewer)
         {
-            if (locked || Moving || !leaf) return;
+            if (locked || Moving || !leaf || !anchor) return;
             // The cross product gives the direction the free edge travels for positive yaw.
             Vector3 edge = leaf.parent.TransformDirection(shut * (anchor.localPosition));
             float sign = Vector3.Dot(Vector3.Cross(leaf.up, edge), viewer - leaf.position) > 0 ? -1 : 1;
             goal = Open ? shut : shut * Quaternion.Euler(0, sign * angle, 0);
-            speed = Mathf.Abs(angle) / Mathf.Max(.01f, seconds);
+            swingStart = leaf.localRotation;
+            swingElapsed = 0f;
             Moving = true;
         }
 
         void Update()
         {
             if (!Moving || Time.timeScale == 0) return;
-            var next = Quaternion.RotateTowards(leaf.localRotation, goal, speed * Time.deltaTime);
+            float nextElapsed = swingElapsed + Time.deltaTime;
+            float progress = Mathf.Clamp01(nextElapsed / Mathf.Max(.01f, seconds));
             var old = leaf.localRotation;
-            leaf.localRotation = next;
+            leaf.localRotation = Quaternion.Slerp(swingStart, goal, Mathf.SmoothStep(0f, 1f, progress));
             foreach (var hit in Physics.OverlapBox(anchor.position, anchor.lossyScale * .5f, anchor.rotation))
             {
                 if (!(hit is CharacterController)) continue;
                 leaf.localRotation = old;
                 return;
             }
-            if (Quaternion.Angle(next, goal) > .01f) return;
+            swingElapsed = nextElapsed;
+            if (progress < 1f) return;
             Moving = false;
             Open = !Open;
         }

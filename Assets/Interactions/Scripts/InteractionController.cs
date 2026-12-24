@@ -43,37 +43,29 @@ namespace CandleFlame.Interactions
         CharacterController body;
         InteractionHud hud;
         Transform eye, grip;
+        FirstPersonHands firstPersonHands;
+        bool matchInLeftHand, changingThrowFov;
+        float throwBaseFov;
+        bool throwFollowThrough;
+        Vector3 throwHandPosition;
+        GameObject throwHandTarget;
+        [SerializeField, Range(0, 12)] float throwFovChange = 6f;
+        // Local mesh heights of Wax.asset and Stick.asset, excluding the flame.
+        const float CandleHeight = .32f;
+        const float MatchHeight = .218f;
+        const float FlameContactHeight = .176f;
         float unit;
         Vector3 footOffset;
         Goods shown;
         GameObject hand, match, matchFlame, glow;
         GameObject offhandCandle;
         Goods offhandCandleGoods;
-        [Header("第一人称手模（试作）")]
-        [SerializeField] GameObject rightHandPrefab, leftHandPrefab;
-        [Tooltip("grip 本地单位下手腕到中指尖的长度（场景里约等于米）")]
-        [SerializeField] float handLength = .18f;
-        [SerializeField] float handInwardYaw = 15f;
-        [SerializeField] float handPitch, handRoll;
-        [Tooltip("缩手时往下缩多少（grip 本地单位，约等于米）")]
-        [SerializeField] float handRetractDistance = .3f;
-        [SerializeField, Min(0f)] float handExtendSeconds = .16f;
-        [SerializeField, Min(0f)] float handRetractSeconds = .11f;
-        [SerializeField] Vector3 rightPalmOffset = new Vector3(0f, -.065f, -.02f);
-        [SerializeField] Vector3 leftPalmOffset = new Vector3(0f, -.065f, -.02f);
-        [Header("握持·右手主手（全 0 = 当前默认）")]
-        [SerializeField] HandGripPreset candleGrip, bottleGrip, knifeGrip, paperGrip,
-            matchstickGrip, candyGrip;
-        [Header("握持·左手副手（光源分开调；全 0 = 当前默认）")]
-        [SerializeField] HandGripPreset leftCandleGrip, leftMatchstickGrip, leftMatchboxGrip;
-        CflHandRig rightHandRig, leftHandRig;
-        bool wasCarrying;   // 上一帧是不是处在放糖那种临时拿着糖的状态
         FocusObject target, pending;
         Move holding;
         public bool IsHolding => holding != Move.None;
         bool ownsLock;
         float pitch, elapsed;
-        Vector3 home = new Vector3(.25f, -.19f, .56f);
+        Vector3 home = new Vector3(.16f, -.205f, .52f);
         [SerializeField] Vector3 matchHome = new Vector3(.24f, -.22f, .54f);
         [SerializeField] float matchTilt = 16f;
         readonly List<Behaviour> disabled = new List<Behaviour>();
@@ -97,6 +89,7 @@ namespace CandleFlame.Interactions
             grip = new GameObject("Held Item Pivot").transform;
             grip.SetParent(eye, false);
             grip.localScale = Vector3.one * unit;
+            firstPersonHands = new FirstPersonHands(grip, view);
             if (testControls) Cursor.lockState = CursorLockMode.Locked;
             shared = GetComponent<PlayerInteraction>();
             if (shared)
@@ -108,7 +101,6 @@ namespace CandleFlame.Interactions
                 useAction.Enable();
                 suspend = new Behaviour[] { GetComponent<PlayerLook>(), GetComponent<PlayerMotor>(), shared };
             }
-            CreateHands();
             SyncHand();
         }
 
@@ -189,6 +181,12 @@ namespace CandleFlame.Interactions
             SpawnCandleFlame(offhandCandle.transform);
         }
 
+        void CreateMatch()
+        {
+            match = Instantiate(matchPrefab, grip);
+            match.transform.localScale = Vector3.one * (CandleHeight * .5f / MatchHeight);
+        }
+
         void SyncMatch()
         {
             bool selected = shown?.item == Item.Matches;
@@ -202,7 +200,7 @@ namespace CandleFlame.Interactions
                     return;
                 }
             }
-            if (!match) match = Instantiate(matchPrefab, grip);
+            if (!match) CreateMatch();
             // 副手已经有蜡烛了就让出同一个位置：火柴模型先藏起来（MatchTime 照样走），没蜡烛时再显示。
             bool hiddenByOffhandCandle = !selected && offhandCandle != null;
             if (match.activeSelf == hiddenByOffhandCandle) match.SetActive(!hiddenByOffhandCandle);
@@ -215,118 +213,35 @@ namespace CandleFlame.Interactions
 
         public GameObject Model(Goods g) => g.displayPrefab ? g.displayPrefab : props[(int)g.item];
 
-        void CreateHands()
+        Quaternion unframedEyeRotation;
+        bool reachFrameApplied;
+        float reachPitch;
+
+        void RestoreReachFrame()
         {
-            // 场景里已经挂在 Main Camera 下的两只手直接收编，免得再实例化出一双重复的手。
-            // 没有的话退回序列化引用，再退回按路径加载 FBX（编辑器里先跑用）。
-            GameObject rightModel = rightHandPrefab ? rightHandPrefab : FindSceneHand("右_圣诞袖");
-            GameObject leftModel = leftHandPrefab ? leftHandPrefab : FindSceneHand("左_圣诞袖");
-            if (!rightModel) rightModel = LoadHandPrefab("右_圣诞袖");
-            if (!leftModel) leftModel = LoadHandPrefab("左_圣诞袖");
-            if (!rightModel || !leftModel)
-                Debug.LogWarning("[CFL] 手模没加载到：确认 Assets/模型资源/手模_圣诞袖试作 下的两个 FBX 已导入。");
-            if (rightModel)
-                rightHandRig = new CflHandRig(rightModel, grip, "RightHand", false,
-                    handLength, rightPalmOffset, handInwardYaw, handPitch, handRoll,
-                    handRetractDistance, handExtendSeconds, handRetractSeconds);
-            if (leftModel)
-                leftHandRig = new CflHandRig(leftModel, grip, "LeftHand", true,
-                    handLength, leftPalmOffset, handInwardYaw, handPitch, handRoll,
-                    handRetractDistance, handExtendSeconds, handRetractSeconds);
+            if (!reachFrameApplied) return;
+            eye.localRotation = unframedEyeRotation;
+            grip.localRotation = Quaternion.identity;
+            reachFrameApplied = false;
         }
 
-        GameObject FindSceneHand(string name)
+        void FrameReach()
         {
-            foreach (Transform t in eye.GetComponentsInChildren<Transform>(true))
-                if (t.name == name) return t.gameObject;
-            return null;
-        }
+            float pitchNeeded = reaching && firstPersonHands != null ? firstPersonHands.RequiredReachPitch : 0f;
+            reachPitch = Mathf.Max(pitchNeeded, Mathf.MoveTowards(reachPitch, pitchNeeded, 145f * Time.deltaTime));
+            if (reachPitch <= 0f) return;
 
-        static GameObject LoadHandPrefab(string fileName)
-        {
-#if UNITY_EDITOR
-            return UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
-                "Assets/模型资源/手模_圣诞袖试作/" + fileName + ".fbx");
-#else
-            return null;
-#endif
-        }
-
-        static bool Alive(GameObject go) => go != null && go.activeInHierarchy;
-
-        // 使用物品的动画都只挪具体那个物品实例，这里让手跟上这次动作真正的“主角”：
-        // 主手拿的物品/火柴；放糖时是糖；副手的火柴或蜡烛。空着的那个手整只藏掉。
-        void UpdateHands()
-        {
-            bool carrying = Alive(moving);   // 放糖时临时抓着糖，跟得紧，不走缩手→伸手
-            Transform right = null;
-            HandGripKind rightKind = HandGripKind.None;
-            if (carrying) { right = moving.transform; rightKind = HandGripKind.Candy; }
-            else if (shown != null && shown.item == Item.Matches)
-            {
-                if (Alive(match)) { right = match.transform; rightKind = HandGripKind.Matchstick; }
-            }
-            else if (Alive(hand))
-            {
-                right = hand.transform;
-                rightKind = shown != null ? GripKindFor(shown.item) : HandGripKind.None;
-            }
-
-            Transform left = null;
-            HandGripKind leftKind = HandGripKind.None;
-            if (Alive(strikingBox)) { left = strikingBox.transform; leftKind = HandGripKind.Matchbox; }
-            else if ((shown == null || shown.item != Item.Matches) && Alive(match))
-            {
-                left = match.transform; leftKind = HandGripKind.Matchstick;
-            }
-            else if (Alive(offhandCandle)) { left = offhandCandle.transform; leftKind = HandGripKind.Candle; }
-
-            // 开始/结束放糖都直接贴（不把手上原物品跟着缩下去），之后正常切换才走缩手→伸手。
-            if (rightHandRig != null) rightHandRig.Follow(right, GripFor(rightKind), !carrying && !wasCarrying);
-            if (leftHandRig != null) leftHandRig.Follow(left, GripForLeft(leftKind), true);
-            wasCarrying = carrying;
-        }
-
-        HandGripPreset GripFor(HandGripKind kind)
-        {
-            switch (kind)
-            {
-                case HandGripKind.Candle: return candleGrip;
-                case HandGripKind.Bottle: return bottleGrip;
-                case HandGripKind.Knife: return knifeGrip;
-                case HandGripKind.Paper: return paperGrip;
-                case HandGripKind.Matchstick: return matchstickGrip;
-                case HandGripKind.Candy: return candyGrip;
-                default: return default(HandGripPreset);
-            }
-        }
-
-        // 副手会拿到的三种模型：副手点燃的蜡烛、副手点着的火柴、划火柴那一下的火柴盒。
-        HandGripPreset GripForLeft(HandGripKind kind)
-        {
-            switch (kind)
-            {
-                case HandGripKind.Candle: return leftCandleGrip;
-                case HandGripKind.Matchstick: return leftMatchstickGrip;
-                case HandGripKind.Matchbox: return leftMatchboxGrip;
-                default: return default(HandGripPreset);
-            }
-        }
-
-        static HandGripKind GripKindFor(Item item)
-        {
-            switch (item)
-            {
-                case Item.Candle: return HandGripKind.Candle;
-                case Item.Bottle: return HandGripKind.Bottle;
-                case Item.Knife: return HandGripKind.Knife;
-                case Item.Document: return HandGripKind.Paper;
-                default: return HandGripKind.None;
-            }
+            // Keep interaction targets and props in the original camera space.
+            unframedEyeRotation = eye.localRotation;
+            Quaternion offset = Quaternion.Euler(-reachPitch, 0f, 0f);
+            eye.localRotation = unframedEyeRotation * offset;
+            grip.localRotation = Quaternion.Inverse(offset);
+            reachFrameApplied = true;
         }
 
         void Update()
         {
+            RestoreReachFrame();
             if (dead || hud.Inspecting || Time.timeScale == 0) return;
             if (MatchTime > 0f)
             {
@@ -370,9 +285,61 @@ namespace CandleFlame.Interactions
             body.SimpleMove(transform.TransformDirection(Vector3.ClampMagnitude(direction,1)) * 3);
         }
 
+        void UpdateFirstPersonHands()
+        {
+            if (firstPersonHands == null) return;
+            if (dead || hud.Inspecting)
+            {
+                firstPersonHands.Pose(null, default, null, default, true);
+                return;
+            }
+
+            GameObject left = offhandCandle;
+            var leftGrip = FirstPersonHands.Grip.Cylinder;
+            GameObject right = moving ? moving : hand;
+            var rightGrip = moving ? FirstPersonHands.Grip.Candy : shown?.item == Item.Document
+                ? FirstPersonHands.Grip.Flat : FirstPersonHands.Grip.Cylinder;
+
+            if (!moving && shown?.item == Item.Bottle) rightGrip = FirstPersonHands.Grip.Bottle;
+            if (!moving && shown?.item == Item.Knife) rightGrip = FirstPersonHands.Grip.Handle;
+            if (strikingBox)
+            {
+                left = strikingBox;
+                leftGrip = FirstPersonHands.Grip.Box;
+                right = match;
+                rightGrip = FirstPersonHands.Grip.Pinch;
+            }
+            else if (match && match.activeInHierarchy)
+            {
+                if (matchInLeftHand || shown?.item != Item.Matches)
+                {
+                    left = match;
+                    leftGrip = FirstPersonHands.Grip.Pinch;
+                }
+                else
+                {
+                    right = match;
+                    rightGrip = FirstPersonHands.Grip.Pinch;
+                }
+            }
+            if (throwFollowThrough || returningHand)
+            {
+                if (!throwHandTarget)
+                {
+                    throwHandTarget = new GameObject("Throw Hand Target");
+                    throwHandTarget.transform.SetParent(grip, false);
+                }
+                throwHandTarget.transform.localPosition = returningHand ? releasePoint : throwHandPosition;
+                right = throwHandTarget;
+                rightGrip = FirstPersonHands.Grip.Release;
+            }
+            firstPersonHands.Pose(left, leftGrip, right, rightGrip, Busy, reaching);
+        }
+
         void LateUpdate()
         {
-            UpdateHands();
+            UpdateFirstPersonHands();
+            FrameReach();
             if (dead || Busy || hud.Inspecting || Time.timeScale == 0)
             {
                 pending = null;
@@ -491,10 +458,6 @@ namespace CandleFlame.Interactions
             return null;
         }
 
-        // 只有真正拿在副手（左手）里的那根点燃火柴才算：主手选中的火柴不算，被副手蜡烛顶掉、藏起来的火柴也不算。
-        bool HasOffhandLitMatch() =>
-            MatchTime > 0f && shown?.item != Item.Matches && Alive(match);
-
         Move Choose(FocusObject f, out string label)
         {
             label = null;
@@ -534,7 +497,7 @@ namespace CandleFlame.Interactions
                             label = candle ? "放置蜡烛" : "需要蜡烛";
                             return candle ? Move.Place : Move.None;
                         }
-                        if (!f.goods.lit && HasOffhandLitMatch())
+                        if (!f.goods.lit && canStrike && (shown?.item == Item.Matches || MatchTime > 0))
                         {
                             label = "点燃烛台";
                             return Move.Kindle;
@@ -552,11 +515,9 @@ namespace CandleFlame.Interactions
             }
             if (shown?.item == Item.Matches && MatchTime <= 0)
             {
-                // 副手（左手）正持有（副手）蜡烛时不能划火柴；以后要做“用蜡烛点燃火柴”再另加规则。
-                if (Alive(offhandCandle)) return Move.None;
                 return canStrike ? Move.Strike : Move.None;
             }
-            if (candle && !shown.lit && HasOffhandLitMatch())
+            if (candle && !shown.lit && canStrike)
             { label = "点燃蜡烛"; return Move.Light; }
             return Move.None;
         }
@@ -637,6 +598,8 @@ namespace CandleFlame.Interactions
         }
 
         GameObject moving;
+        bool reaching, returningHand;
+        Vector3 releasePoint;
         IEnumerator Animate(Move move, FocusObject f)
         {
             Busy = true;
@@ -649,44 +612,91 @@ namespace CandleFlame.Interactions
                     var box = Matches();
                     if (box == null || box.matches <= 0) { Finish(); yield break; }
                     strikingBox = Instantiate(props[(int)Item.Matches],grip);
-                    strikingBox.transform.localPosition = new Vector3(-.14f,-.42f,.56f);
-                    yield return Slide(strikingBox.transform,new Vector3(-.12f,-.13f,.56f),8,.24f);
+                    // The held case spans roughly one palm. Keep the hand rig and world pickup unchanged.
+                    strikingBox.transform.localScale *= .42f;
+                    var restingBox = new Vector3(-.14f, -.42f, .56f);
+                    var caseRotation = Quaternion.Euler(-45f, 7f, 173f);
+                    strikingBox.transform.SetLocalPositionAndRotation(restingBox, caseRotation);
+                    yield return Slide(strikingBox.transform, new Vector3(-.114f, -.154f, .46f), 173f, .28f,
+                        _ => strikingBox.transform.localRotation = caseRotation);
+                    yield return new WaitForSeconds(.15f);
                     if (!match)
                     {
-                        match = Instantiate(matchPrefab,grip);
+                        CreateMatch();
                         match.transform.localPosition = matchHome;
                     }
-                    // The match head is 0.16 units above the model origin.
-                    yield return Slide(match.transform,new Vector3(-.075f,-.214f,.525f),45,.23f);
-                    yield return Slide(match.transform,new Vector3(.072f,-.189f,.525f),45,.12f);
+                    // Pull the match head along the exposed long edge of the tilted box.
+                    var boxPose = strikingBox.transform;
+                    Vector3 strip = grip.InverseTransformPoint(boxPose.TransformPoint(new Vector3(0, -.067f, -.031f)));
+                    Vector3 across = grip.InverseTransformVector(boxPose.TransformVector(Vector3.right * .075f));
+                    yield return Slide(match.transform, MatchBase(strip + across, 65f), 65f, .25f);
+                    yield return Slide(match.transform, MatchBase(strip - across, 65f), 65f, .16f);
                     matchFlame = Instantiate(flamePrefab, match.transform);
                     MatchTime = 30;
                     box.matches--;
                     bag.Changed(box);
                     Report?.Invoke("Strike", box.matches.ToString());
                     yield return Slide(match.transform,matchHome,matchTilt,.22f);
-                    yield return Slide(strikingBox.transform,new Vector3(-.14f,-.42f,.56f),8,.15f);
+                    yield return Slide(strikingBox.transform, restingBox, 173f, .18f,
+                        _ => strikingBox.transform.localRotation = caseRotation);
                     ReleaseBox();
                 }
                 if (move == Move.Light || move == Move.Kindle)
                 {
                     if (MatchTime <= 0 || !match) { Finish(); yield break; }
-                    var dest = f ? f.anchor.position : hand.transform.position;
-                    yield return Slide(match.transform, grip.InverseTransformPoint(dest) + Vector3.left * .04f, -32, .42f);
+                    if (!f && !hand) { Finish(); yield break; }
+                    matchInLeftHand = true;
+                    reaching = f != null;
+                    match.SetActive(true);
+                    if (offhandCandle) offhandCandle.SetActive(false);
+                    const float lightAngle = -33f;
+                    // Meet the match at wrist height without lifting the forearm into view.
+                    const float candleAngle = 32f;
+                    Vector3 lightingPose = home + Vector3.down * .05f;
+                    Vector3 wick = f
+                        ? grip.InverseTransformPoint(f.anchor.position + f.anchor.up * (FlameContactHeight * unit))
+                        : lightingPose + Quaternion.Euler(0, 0, candleAngle) * (Vector3.up * (CandleHeight * .5f));
+                    yield return Slide(match.transform, new Vector3(-.22f, -.23f, .53f), -matchTilt, .21f);
+                    yield return Slide(match.transform, MatchBase(wick + Vector3.left * .003f, lightAngle, FlameContactHeight), lightAngle, .42f, k =>
+                    {
+                        if (!f && hand)
+                            hand.transform.SetLocalPositionAndRotation(Vector3.Lerp(home, lightingPose, k),
+                                Quaternion.Euler(0, 0, candleAngle * k));
+                    });
+                    yield return new WaitForSeconds(.12f);
                     if (match && MatchTime > 0)
                     {
                         if (f) { f.goods.lit = true; RefreshStand(f); }
                         else if (bag.Held == item) Ignite(item);
                         MatchTime = 0;
+                        if (f)
+                        {
+                            if (matchFlame) matchFlame.SetActive(false);
+                            yield return Slide(match.transform, new Vector3(-matchHome.x, matchHome.y, matchHome.z), -matchTilt, .32f);
+                        }
+                        else if (hand)
+                        {
+                            match.SetActive(false);
+                            yield return Slide(hand.transform, home, 0, .28f);
+                        }
                     }
                 }
             }
             else if (move == Move.Fill)
             {
+                if (match) match.SetActive(false);
+                if (hand) hand.SetActive(false);
+                reaching = true;
                 moving = Instantiate(props[5], grip);
-                moving.transform.localPosition = home;
+                moving.transform.localScale *= .85f;
+                moving.transform.localPosition = home + Vector3.down * .30f;
+                var candyRotation = f.anchor.rotation;
+                moving.transform.rotation = candyRotation;
+                yield return Slide(moving.transform, home + new Vector3(.03f, .062f, .045f), 0, .25f, _ => moving.transform.rotation = candyRotation);
+                yield return new WaitForSeconds(.38f);
                 yield return InsertCandy(moving.transform, f.anchor);
                 moving = null;
+                var released = grip.InverseTransformPoint(f.anchor.TransformPoint(new Vector3(0f, -.035f, 0f)));
                 f.completed = true;
                 Filled++;
                 Report?.Invoke("Filled", f.key);
@@ -694,6 +704,7 @@ namespace CandleFlame.Interactions
                 var rest = f.transform.localRotation;
                 for (float t = 0; t < .38f; t += Time.deltaTime)
                 {
+                    Withdraw(released, t / .34f);
                     float sway = 6 * Mathf.Sin(2 * Mathf.PI * t / .38f) * (1 - t / .38f);
                     f.transform.localRotation = rest * Quaternion.Euler(0,0,sway);
                     yield return null;
@@ -702,20 +713,37 @@ namespace CandleFlame.Interactions
             }
             else if (move == Move.Retrieve)
             {
-                if (!bag.CanAdd(f.goods) || !bag.TryAdd(f.goods)) hud.Toast("背包已满，无法拾取");
+                var candle = f.goods;
+                if (!bag.CanAdd(candle) || !bag.TryAdd(candle)) hud.Toast("背包已满，无法拾取");
                 else
                 {
                     f.goods = null;
                     RefreshStand(f);
+                    for (int i = 0; i < bag.Slots.Count; i++)
+                    {
+                        if (!ReferenceEquals(bag.Slots[i], candle)) continue;
+                        bag.Select(i);
+                        break;
+                    }
                     SyncHand();
-                    hand.transform.position = f.anchor.position;
-                    yield return Slide(hand.transform, home, 0, .5f);
+                    if (ReferenceEquals(bag.Held, candle) && hand)
+                    {
+                        reaching = true;
+                        if (match) match.SetActive(false);
+                        hand.transform.SetPositionAndRotation(f.anchor.position, f.anchor.rotation);
+                        yield return Slide(hand.transform, home, 0, .5f);
+                    }
                 }
             }
             else if (move == Move.Throw)
             {
-                yield return Slide(hand.transform, home + new Vector3(.13f,0,-.25f), -30, .25f);
-                yield return Slide(hand.transform, new Vector3(.1f,.04f,.75f), 20, .17f);
+                throwBaseFov = view.fieldOfView;
+                changingThrowFov = true;
+                float chargedFov = Mathf.Clamp(throwBaseFov - throwFovChange, 1f, 179f);
+                yield return Slide(hand.transform, home + new Vector3(.075f, .039f, -.08f), -22f, .48f,
+                    t => view.fieldOfView = Mathf.Lerp(throwBaseFov, chargedFov, t));
+                yield return Slide(hand.transform, new Vector3(.10f, -.21f, .62f), 20f, .17f);
+                var releaseHand = hand ? hand.transform.localPosition : home;
                 if (bag.Remove(item))
                 {
                     var bottle = hand;
@@ -724,18 +752,44 @@ namespace CandleFlame.Interactions
                     var collider = bottle.AddComponent<CapsuleCollider>();
                     collider.radius = .055f;
                     collider.height = .32f;
+                    Physics.IgnoreCollision(collider, body);
                     var rb = bottle.AddComponent<Rigidbody>();
                     rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                     rb.velocity = (eye.forward * 9 + Vector3.up * 2) * Mathf.Sqrt(unit);
                     rb.angularVelocity = eye.right * 6;
                     bottle.AddComponent<ThrownBottle>().impact = (point, other) => Impact?.Invoke(point,other);
                     Destroy(bottle,10);
+                    throwFollowThrough = true;
+                    throwHandPosition = releaseHand;
+                }
+                for (float t = 0f; t < .24f; t += Time.deltaTime)
+                {
+                    float blend = Mathf.SmoothStep(0f, 1f, t / .24f);
+                    view.fieldOfView = Mathf.Lerp(chargedFov, throwBaseFov, blend);
+                    throwHandPosition = Vector3.Lerp(releaseHand, home + Vector3.down * .35f, blend);
+                    yield return null;
                 }
             }
             else
             {
                 bool hearth = move == Move.Hearth;
-                yield return Slide(hand.transform, grip.InverseTransformPoint(f.anchor.position), hearth ? 46 : 0, .6f);
+                reaching = true;
+                if (hearth)
+                    yield return Slide(hand.transform, grip.InverseTransformPoint(f.anchor.position), 46, .6f);
+                else
+                {
+                    var socket = f.anchor;
+                    var above = socket.position + socket.up * (.04f * unit);
+                    var startRotation = hand.transform.rotation;
+                    yield return Slide(hand.transform, grip.InverseTransformPoint(above), 0, .5f,
+                        k => hand.transform.rotation = Quaternion.Slerp(startRotation, socket.rotation, k));
+                    for (float t = 0; t < .23f; t += Time.deltaTime)
+                    {
+                        hand.transform.position = Vector3.Lerp(above, socket.position, Mathf.SmoothStep(0, 1, t / .23f));
+                        yield return null;
+                    }
+                    hand.transform.position = socket.position;
+                }
                 if (item == bag.Held && hand)
                 {
                     if (hearth)
@@ -748,10 +802,25 @@ namespace CandleFlame.Interactions
                     {
                         f.goods = item;
                         RefreshStand(f);
+                        var released = grip.InverseTransformPoint(hand.transform.position - hand.transform.up * (.067f * unit));
+                        hand.SetActive(false);
+                        Destroy(hand);
+                        hand = null;
+                        for (float t = 0; t < .34f; t += Time.deltaTime)
+                        {
+                            Withdraw(released, t / .34f);
+                            yield return null;
+                        }
                     }
                 }
             }
             Finish();
+        }
+
+        void Withdraw(Vector3 from, float t)
+        {
+            returningHand = true;
+            releasePoint = Vector3.Lerp(from, home + new Vector3(.12f, -.30f, 0f), Mathf.SmoothStep(0, 1, t));
         }
 
         void Ignite(Goods item)
@@ -780,28 +849,31 @@ namespace CandleFlame.Interactions
             Report?.Invoke(stand.goods?.lit == true ? "Lit" : "Unlit",stand.key);
         }
 
-        static IEnumerator InsertCandy(Transform candy, Transform opening)
+        IEnumerator InsertCandy(Transform candy, Transform opening)
         {
             // Approach in the stocking's frame, independent of camera pitch and yaw.
             candy.SetParent(opening, true);
             var mesh = candy.GetComponentInChildren<MeshRenderer>();
             var block = new MaterialPropertyBlock();
             mesh.GetPropertyBlock(block);
-            yield return Slide(candy, Vector3.up * .20f, 0, .4f);
+            yield return Slide(candy, Vector3.up * .145f, 0, .52f);
             // Store the rim in mesh space so the cut follows the stocking as it sways.
             for (float t = 0; ; t += Time.deltaTime)
             {
-                float depth = Mathf.SmoothStep(.20f, 0, t / .28f);
+                float depth = Mathf.SmoothStep(.145f, 0, t / .32f);
                 candy.localPosition = Vector3.up * depth;
                 var toOpening = opening.worldToLocalMatrix * mesh.localToWorldMatrix;
                 block.SetVector("_RimPlane", toOpening.GetRow(1));
                 mesh.SetPropertyBlock(block);
-                if (t >= .28f) break;
+                if (t >= .32f) break;
                 yield return null;
             }
         }
 
-        static IEnumerator Slide(Transform piece, Vector3 to, float roll, float duration)
+        Vector3 MatchBase(Vector3 tip, float roll, float height = .153f) =>
+            tip - Quaternion.Euler(0f, 0f, roll) * (Vector3.up * (height * match.transform.localScale.y));
+
+        static IEnumerator Slide(Transform piece, Vector3 to, float roll, float duration, Action<float> onProgress = null)
         {
             Vector3 from = piece.localPosition;
             Quaternion angle = piece.localRotation;
@@ -810,12 +882,14 @@ namespace CandleFlame.Interactions
                 float k = Mathf.SmoothStep(0,1,t/duration);
                 piece.localPosition = Vector3.Lerp(from,to,k);
                 piece.localRotation = Quaternion.Slerp(angle,Quaternion.Euler(0,0,roll),k);
+                onProgress?.Invoke(k);
                 yield return null;
             }
             if (piece)
             {
                 piece.localPosition = to;
                 piece.localRotation = Quaternion.Euler(0,0,roll);
+                onProgress?.Invoke(1f);
             }
         }
 
@@ -915,6 +989,14 @@ namespace CandleFlame.Interactions
         void Finish(bool levelView = false)
         {
             ReleaseBox();
+            RestoreReachFrame();
+            reachPitch = 0f;
+            reaching = returningHand = false;
+            if (hand) hand.SetActive(true);
+            matchInLeftHand = throwFollowThrough = false;
+            if (offhandCandle) offhandCandle.SetActive(true);
+            if (changingThrowFov && view) view.fieldOfView = throwBaseFov;
+            changingThrowFov = false;
             if (moving) Destroy(moving);
             if (crossing)
             {
@@ -951,6 +1033,7 @@ namespace CandleFlame.Interactions
         {
             if (useAction != null) useAction.Disable();
             if (body) Interrupt(dead);
+            firstPersonHands?.Pose(null, default, null, default, true);
         }
     }
 }
