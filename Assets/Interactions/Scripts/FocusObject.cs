@@ -31,7 +31,18 @@ namespace CandleFlame.Interactions
         void Awake()
         {
             if (leaf) shut = leaf.localRotation;
-            if (leaf && doorPanel) doorPanel.SetParent(leaf, true);
+            if (leaf && doorPanel) AttachDoorPanel(doorPanel);
+        }
+
+        public void AttachDoorPanel(Transform panel)
+        {
+            if (!leaf || !panel) return;
+            doorPanel = panel;
+            // Replace imported static colliders with the moving panel's interaction box.
+            foreach (var collider in panel.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            foreach (var part in panel.GetComponentsInChildren<Transform>(true)) part.gameObject.isStatic = false;
+            panel.SetParent(leaf, true);
+            shut = leaf.localRotation;
         }
 
         public void Swing(Vector3 viewer)

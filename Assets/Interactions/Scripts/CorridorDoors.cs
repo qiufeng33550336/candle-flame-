@@ -1,93 +1,77 @@
 using System;
-using System.Linq;
 using UnityEngine;
 
 namespace CandleFlame.Interactions
 {
+    /// <summary>Imported armatures can be empty or unrelated to the visible door. Bind the panel explicitly.</summary>
     public sealed class CorridorDoors : MonoBehaviour
     {
+        [Serializable]
+        public sealed class DoorBinding
+        {
+            public string key;
+            public MeshRenderer panel;
+            public bool hingeAtPositiveEdge;
+            public FocusObject interaction;
+        }
+
         [SerializeField] Transform house;
+        [SerializeField] FocusObject doorPrefab;
+        [SerializeField] DoorBinding[] doors = Array.Empty<DoorBinding>();
 
         void Awake()
         {
             if (!house) return;
-
-            foreach (var model in house.GetComponentsInChildren<Transform>(false))
+            foreach (var binding in doors)
             {
-                if (!IsImportedPart(model.name, "woodenDoor_01_v1_ANIM.fbx")) continue;
-                AddDoor(model);
+                if (!binding.panel || !binding.panel.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh)
+                {
+                    Debug.LogWarning($"Door '{binding.key}' needs a panel MeshRenderer and MeshFilter.", this);
+                    continue;
+                }
+                var bounds = PanelBounds(filter, house);
+                bool alongX = bounds.size.x >= bounds.size.z;
+                var span = alongX ? Vector3.right : Vector3.forward;
+                float width = alongX ? bounds.size.x : bounds.size.z;
+                var hinge = bounds.center + span * (width * .5f * (binding.hingeAtPositiveEdge ? 1 : -1));
+                var focus = binding.interaction;
+                if (!focus)
+                {
+                    if (!doorPrefab)
+                    {
+                        Debug.LogWarning($"Door '{binding.key}' needs an interaction prefab.", this);
+                        continue;
+                    }
+                    focus = Instantiate(doorPrefab, house);
+                }
+                focus.name = binding.key;
+                focus.key = binding.key;
+                focus.transform.SetParent(house, false);
+                focus.transform.localPosition = hinge;
+                focus.transform.localRotation = Quaternion.identity;
+                focus.transform.localScale = Vector3.one;
+                focus.leaf.localPosition = Vector3.zero;
+                focus.leaf.localRotation = Quaternion.identity;
+                focus.leaf.localScale = Vector3.one;
+                focus.anchor.localPosition = bounds.center - hinge;
+                focus.anchor.localRotation = Quaternion.identity;
+                focus.anchor.localScale = bounds.size;
+                focus.AttachDoorPanel(binding.panel.transform);
             }
         }
 
-        void AddDoor(Transform model)
+        public static Bounds PanelBounds(MeshFilter filter, Transform space)
         {
-            var parts = model.GetComponentsInChildren<Transform>(false);
-            var panel = parts.FirstOrDefault(part => IsImportedPart(part.name, "Door"));
-            var bone = parts.FirstOrDefault(part => IsImportedPart(part.name, "DoorBone"));
-            var skin = model.GetComponentsInChildren<SkinnedMeshRenderer>()
-                .FirstOrDefault(renderer => bone && renderer.bones.Contains(bone));
-            var visual = panel ? panel.GetComponentInChildren<Renderer>() : null;
-            if (!visual) visual = skin;
-            if (!visual || (!skin && !panel))
+            var meshBounds = filter.sharedMesh.bounds;
+            var matrix = space.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+            var bounds = new Bounds(matrix.MultiplyPoint3x4(meshBounds.center), Vector3.zero);
+            for (int i = 0; i < 8; i++)
             {
-                Debug.LogWarning("Interior door mesh could not be resolved.", model);
-                return;
+                var corner = meshBounds.center + Vector3.Scale(meshBounds.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                bounds.Encapsulate(matrix.MultiplyPoint3x4(corner));
             }
-
-            var bounds = visual.bounds;
-            bool alongX = bounds.size.x >= bounds.size.z;
-            var span = alongX ? Vector3.right : Vector3.forward;
-            float width = alongX ? bounds.size.x : bounds.size.z;
-            float depth = alongX ? bounds.size.z : bounds.size.x;
-            if (width < .01f || bounds.size.y < .01f) return;
-
-            var movingPart = skin ? bone : panel;
-            float edge = Vector3.Dot(movingPart.position - bounds.center, span);
-            var hingePosition = bounds.center + span * (edge > 0f ? width * .5f : -width * .5f);
-            if (skin) hingePosition = new Vector3(bone.position.x, bounds.center.y, bone.position.z);
-
-            foreach (var animator in model.GetComponentsInChildren<Animator>())
-                animator.enabled = false;
-            foreach (var animation in model.GetComponentsInChildren<Animation>())
-                animation.enabled = false;
-            if (panel)
-                foreach (var collider in panel.GetComponentsInChildren<Collider>())
-                    collider.enabled = false;
-
-            const string importedName = "woodenDoor_01_v1_ANIM.fbx";
-            string suffix = model.name.Length > importedName.Length
-                ? model.name.Substring(importedName.Length + 1)
-                : "000";
-            var door = new GameObject("CorridorDoor_" + suffix);
-            door.SetActive(false);
-            door.transform.SetParent(transform, false);
-            door.transform.position = hingePosition;
-            var hinge = new GameObject("Hinge").transform;
-            hinge.SetParent(door.transform, false);
-            var hitbox = new GameObject("Panel").transform;
-            hitbox.SetParent(hinge, false);
-            hitbox.position = bounds.center;
-            depth = Mathf.Min(depth, width * .16f);
-            depth = Mathf.Max(depth, width * .045f);
-            hitbox.localScale = alongX
-                ? new Vector3(width, bounds.size.y, depth)
-                : new Vector3(depth, bounds.size.y, width);
-            hitbox.gameObject.AddComponent<BoxCollider>();
-
-            var focus = door.AddComponent<FocusObject>();
-            focus.kind = Kind.Door;
-            focus.key = door.name;
-            focus.anchor = hitbox;
-            focus.leaf = hinge;
-            focus.doorPanel = movingPart;
-            door.SetActive(true);
-        }
-
-        static bool IsImportedPart(string name, string original)
-        {
-            if (name.Equals(original, StringComparison.OrdinalIgnoreCase)) return true;
-            if (!name.StartsWith(original + ".", StringComparison.OrdinalIgnoreCase)) return false;
-            return int.TryParse(name.Substring(original.Length + 1), out _);
+            return bounds;
         }
     }
 }
