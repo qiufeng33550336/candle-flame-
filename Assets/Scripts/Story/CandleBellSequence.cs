@@ -4,7 +4,7 @@ using CandleFlame.Interactions;
 using UnityEngine;
 
 /// <summary>
-/// 点亮 CandleHolder_01 后的演出：
+/// 首次点亮客厅中心烛台后的演出：
 ///   1. 锁定玩家输入；
 ///   2. 钟声响起；
 ///   3. 玩家视角平滑转向 Enemy 1；
@@ -45,9 +45,9 @@ public class CandleBellSequence : MonoBehaviour
     [SerializeField] private AudioSource audioSource;
 
     [Header("触发")]
-    [InspectorName("烛台 Key")]
-    [Tooltip("和 CandleHolder_01 上 FocusObject 的 key 一致；留空 = 任意烛台第一次被点亮都触发。")]
-    [SerializeField] private string candleHolderKey = "Stand0";
+    [InspectorName("客厅进度")]
+    [Tooltip("仅由客厅进度中指定的中心烛台触发，与任务共用同一引用。")]
+    [SerializeField] private LivingRoomProgress livingRoom;
 
     [Header("钟声")]
     [InspectorName("延迟（秒）")]
@@ -131,11 +131,11 @@ public class CandleBellSequence : MonoBehaviour
             if (cam != null) viewCamera = cam.transform;
         }
 
-        controller = FindObjectOfType<InteractionController>(true);
-        if (controller != null)
-            controller.Report += OnReport;
+        controller = livingRoom ? livingRoom.player : null;
+        if (controller && livingRoom.candleHolder)
+            controller.StandFirstLit += OnStandFirstLit;
         else
-            Debug.LogWarning("[CandleBellSequence] 场景里找不到 InteractionController，无法监听烛台点亮事件。", this);
+            Debug.LogWarning("[CandleBellSequence] 缺少客厅进度、玩家或中心烛台，钟声演出不会自动触发。", this);
 
         if (audioSource == null)
         {
@@ -149,14 +149,13 @@ public class CandleBellSequence : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (controller != null) controller.Report -= OnReport;
+        if (controller != null) controller.StandFirstLit -= OnStandFirstLit;
     }
 
-    private void OnReport(string name, string key)
+    private void OnStandFirstLit(FocusObject stand)
     {
-        if (name != "FirstLight") return;
-        if (!string.IsNullOrEmpty(candleHolderKey) && key != candleHolderKey) return;
-        if (running || completed) return;
+        if (!isActiveAndEnabled || running || completed) return;
+        if (!livingRoom || !stand || stand != livingRoom.candleHolder) return;
         StartCoroutine(PlaySequence());
     }
 

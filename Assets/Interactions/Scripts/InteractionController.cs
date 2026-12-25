@@ -21,6 +21,7 @@ namespace CandleFlame.Interactions
         public GameObject[] props;
         public GameObject matchPrefab, flamePrefab;
         public event Action<string, string> Report;
+        public event Action<FocusObject> StandFirstLit;
         public event Action<Vector3, GameObject> Impact;
         public event Action<bool> InspectionChanged;
         /// <summary>火柴自然烧完时触发；用火柴去点东西而主动熄灭的不触发。</summary>
@@ -841,6 +842,7 @@ namespace CandleFlame.Interactions
                     {
                         stand.everLit = true;
                         Report?.Invoke("FirstLight",stand.key);
+                        StandFirstLit?.Invoke(stand);
                     }
                 }
             }

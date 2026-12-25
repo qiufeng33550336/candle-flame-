@@ -24,6 +24,9 @@ public class CarEndingTrigger : MonoBehaviour
     [Tooltip("留空会自动按名字查找 Car。")]
     [SerializeField] private Transform carRoot;
 
+    [InspectorName("随车显示的司机、收音机和车灯")]
+    [SerializeField] private GameObject[] carProps = new GameObject[0];
+
     [InspectorName("玩家")]
     [Tooltip("留空会自动找 Tag 为 Player 的物体。")]
     [SerializeField] private Transform playerRoot;
@@ -56,7 +59,7 @@ public class CarEndingTrigger : MonoBehaviour
     private bool questCompleted;
     private Bounds frontZone;
     private bool zoneValid;
-    private float nextCheckTime;
+
 
     public bool HasTriggered => triggered;
     public bool FinalQuestCompleted => questCompleted;
@@ -70,27 +73,39 @@ public class CarEndingTrigger : MonoBehaviour
     private void Start()
     {
         ResolveReferences();
-        RebuildFrontZone();
+        RefreshCarVisibility();
+    }
+
+    private void RefreshCarVisibility()
+    {
+        // 离开任务在屋内开始，跨过门槛才完成。推门时就要能看到车。
+        QuestManager manager = QuestManager.Instance;
+        QuestSO quest = FindFinalQuest();
+        QuestData state = manager != null && quest != null ? manager.GetQuest(quest.QuestId) : null;
+        questCompleted = state?.Status == QuestStatus.Completed;
+        bool visible = !requireFinalQuestCompleted || questCompleted ||
+                       state?.Status == QuestStatus.InProgress || (sequence != null && sequence.IsRunning);
+
+        if (carRoot != null && carRoot.gameObject.activeSelf != visible)
+            carRoot.gameObject.SetActive(visible);
+        foreach (GameObject prop in carProps)
+            if (prop != null && prop.activeSelf != visible) prop.SetActive(visible);
+
+        if (!visible)
+        {
+            zoneValid = false;
+            triggered = false;
+        }
     }
 
     private void Update()
     {
-        if (triggered && triggerOnce) return;
-
         if (sequence == null || playerRoot == null || carRoot == null)
             ResolveReferences();
-        if (!zoneValid)
-            RebuildFrontZone();
-
-        // 1) 等最后一条任务完成
-        if (requireFinalQuestCompleted && !questCompleted)
-        {
-            if (Time.unscaledTime < nextCheckTime) return;
-            nextCheckTime = Time.unscaledTime + 0.15f;
-            if (!CheckFinalQuestCompleted()) return;
-            questCompleted = true;
-            Debug.Log("[CarEndingTrigger] 最后一条任务已完成，等待玩家回到车前。", this);
-        }
+        RefreshCarVisibility();
+        if (triggered && triggerOnce) return;
+        if (requireFinalQuestCompleted && !questCompleted) return;
+        if (!zoneValid) RebuildFrontZone();
 
         // 2) 玩家回到车前触发
         if (sequence == null || playerRoot == null || sequence.IsRunning) return;
@@ -135,15 +150,6 @@ public class CarEndingTrigger : MonoBehaviour
         return last;
     }
 
-    private bool CheckFinalQuestCompleted()
-    {
-        QuestManager manager = QuestManager.Instance;
-        if (manager == null) return false;
-        QuestSO quest = FindFinalQuest();
-        if (quest == null) return false;
-        return manager.IsCompleted(quest.QuestId);
-    }
-
     /// <summary>根据 Car 下所有渲染器的包围盒，算出车头前方的 Trigger 区域。</summary>
     private void RebuildFrontZone()
     {
@@ -184,8 +190,8 @@ public class CarEndingTrigger : MonoBehaviour
     public void ResetTrigger()
     {
         triggered = false;
-        questCompleted = false;
-        nextCheckTime = 0f;
+        zoneValid = false;
+        RefreshCarVisibility();
     }
 
     private void OnDrawGizmosSelected()

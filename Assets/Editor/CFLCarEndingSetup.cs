@@ -214,6 +214,15 @@ public static class CFLCarEndingSetup
         if (questProp != null) questProp.objectReferenceValue = finalQuest;
         var carProp = triggerSo.FindProperty("carRoot");
         if (carProp != null) carProp.objectReferenceValue = car;
+        var props = triggerSo.FindProperty("carProps");
+        props.arraySize = 3;
+        props.GetArrayElementAtIndex(0).objectReferenceValue = driver.gameObject;
+        props.GetArrayElementAtIndex(1).objectReferenceValue = radio != null ? radio.gameObject : null;
+        props.GetArrayElementAtIndex(2).objectReferenceValue = lightGo;
+        car.gameObject.SetActive(false);
+        driver.gameObject.SetActive(false);
+        if (radio != null) radio.gameObject.SetActive(false);
+        lightGo.SetActive(false);
         var playerProp = triggerSo.FindProperty("playerRoot");
         if (playerProp != null) playerProp.objectReferenceValue = player;
         triggerSo.ApplyModifiedPropertiesWithoutUndo();
