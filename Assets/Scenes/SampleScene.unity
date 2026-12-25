@@ -6691,7 +6691,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &739154263
 Transform:
   m_ObjectHideFlags: 0
@@ -7152,7 +7152,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &825216188
 Transform:
   m_ObjectHideFlags: 0
@@ -7973,7 +7973,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &957111288
 Transform:
   m_ObjectHideFlags: 0
@@ -9065,6 +9065,10 @@ MonoBehaviour:
   sequence: {fileID: 1241785929}
   finalQuest: {fileID: 11400000, guid: 9d632d0d860e4487ae60638a344fa875, type: 2}
   carRoot: {fileID: 825216188}
+  carProps:
+  - {fileID: 957111287}
+  - {fileID: 739154262}
+  - {fileID: 1557214272}
   playerRoot: {fileID: 942022749}
   frontDepth: 150
   sidePadding: 60
@@ -10240,7 +10244,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!108 &1557214273
 Light:
   m_ObjectHideFlags: 0
