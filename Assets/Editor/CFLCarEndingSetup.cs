@@ -229,6 +229,14 @@ public static class CFLCarEndingSetup
         EditorUtility.SetDirty(trigger);
         sb.AppendLine("trigger finalQuest=" + (finalQuest != null ? finalQuest.QuestId : "null"));
 
+        // ---- 任务进度桥（让玩法事件推进任务，最终完成 leave_through_front_door）----
+        QuestManager questManager = UnityEngine.Object.FindObjectOfType<QuestManager>(true);
+        if (questManager != null && questManager.GetComponent<QuestProgressBridge>() == null)
+        {
+            questManager.gameObject.AddComponent<QuestProgressBridge>();
+            EditorUtility.SetDirty(questManager.gameObject);
+        }
+
         EditorUtility.SetDirty(pose);
         EditorUtility.SetDirty(seq);
         EditorUtility.SetDirty(lightGo);

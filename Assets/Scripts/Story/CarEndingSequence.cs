@@ -70,7 +70,7 @@ public class CarEndingSequence : MonoBehaviour
     [InspectorName("每句最短停留（秒）")]
     [Min(0f)] [SerializeField] private float minLineHold = 1.6f;
     [InspectorName("每字额外停留（秒）")]
-    [Min(0f)] [SerializeField] private float secondsPerChar = 0.085f;
+    [Min(0f)] [SerializeField] private float secondsPerChar = 0.04f;
 
     [Header("镜头")]
     [InspectorName("看向收音机时的镜头偏航（度）")]
@@ -112,16 +112,16 @@ public class CarEndingSequence : MonoBehaviour
     [InspectorName("结尾字幕（逐条播放）")]
     [SerializeField] private string[] endingLines =
     {
-        "之后，我从家中起来。一切正常，好像什么都没有发生过。",
-        "但那一晚的经历，在脑袋中挥之不去，那个屋子到底想告诉我什么……\n而我因为不知道路，也无从知道一切的真相了",
-        "你真的只想这样子就结束吗……"
+        "Afterward, I woke up at home. Everything was normal, as if nothing had ever happened.",
+        "But that night lingered in my mind, refusing to fade. What was that house trying to tell me...\nAnd because I didn't know the way, I could never learn the truth.",
+        "Is this really how you want it to end...?"
     };
     [InspectorName("字幕字号")]
-    [SerializeField] private int subtitleFontSize = 38;
+    [SerializeField] private int subtitleFontSize = 34;
     [InspectorName("字幕每条最短停留（秒）")]
-    [Min(0f)] [SerializeField] private float subtitleMinHold = 3.8f;
+    [Min(0f)] [SerializeField] private float subtitleMinHold = 4.0f;
     [InspectorName("字幕每字额外停留（秒）")]
-    [Min(0f)] [SerializeField] private float subtitleSecondsPerChar = 0.05f;
+    [Min(0f)] [SerializeField] private float subtitleSecondsPerChar = 0.035f;
     [InspectorName("字幕淡入（秒）")]
     [Min(0.01f)] [SerializeField] private float subtitleFadeIn = 0.9f;
     [InspectorName("字幕淡出（秒）")]
@@ -253,11 +253,11 @@ public class CarEndingSequence : MonoBehaviour
         if (dialogue != null && dialogue.Count > 0) return dialogue;
         return new List<DialogueLine>
         {
-            new DialogueLine { speaker = "（录音机）老板", text = "做得好，孩子。你的任务完成了。他们会感谢你的礼物的。\n你重新帮他们照亮了黑暗，愿上帝感谢你", focus = DialogueLine.Focus.Radio },
-            new DialogueLine { speaker = "司机", text = "……", focus = DialogueLine.Focus.Driver, holdSeconds = 2.0f },
-            new DialogueLine { speaker = "莉莉丝", text = "我", focus = DialogueLine.Focus.Front, holdSeconds = 1.4f },
-            new DialogueLine { speaker = "司机（？）", text = "……那家伙，可真是……", focus = DialogueLine.Focus.Driver },
-            new DialogueLine { speaker = "莉莉丝", text = "啥？", focus = DialogueLine.Focus.Driver, holdSeconds = 1.5f },
+            new DialogueLine { speaker = "Boss (Recorder)", text = "Well done, child. Your task is complete. They will be grateful for your gifts.\nYou have brought light back to their darkness. May God bless you.", focus = DialogueLine.Focus.Radio, holdSeconds = 5.2f },
+            new DialogueLine { speaker = "Driver", text = "...", focus = DialogueLine.Focus.Driver, holdSeconds = 2.0f },
+            new DialogueLine { speaker = "Lilith", text = "I", focus = DialogueLine.Focus.Front, holdSeconds = 1.4f },
+            new DialogueLine { speaker = "Driver (?)", text = "...That guy, really...", focus = DialogueLine.Focus.Driver, holdSeconds = 2.4f },
+            new DialogueLine { speaker = "Lilith", text = "What?", focus = DialogueLine.Focus.Driver, holdSeconds = 1.5f },
         };
     }
 
@@ -447,13 +447,17 @@ public class CarEndingSequence : MonoBehaviour
             if (previewHint != null)
             {
                 previewHint.gameObject.SetActive(true);
-                previewHint.text = "预览结束 · 退出 Play 模式后可重新播放";
+                previewHint.text = "Preview finished - exit Play Mode to replay";
                 previewHintGroup.alpha = 0f;
                 StartCoroutine(FadeCanvasGroup(previewHintGroup, 0f, 0.85f, 0.8f));
             }
         }
 
         onFinished?.Invoke();
+
+        // 正常结局：稍等片刻后弹出 GameOver 界面（返回主界面）
+        yield return new WaitForSecondsRealtime(0.8f);
+        GameOverUI.ShowNormalEnding();
         // 演出结束后保持黑屏和最后一句字幕（清理状态在 OnDisable 里统一做）
     }
 

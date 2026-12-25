@@ -563,6 +563,7 @@ GameObject:
   - component: {fileID: 173048324}
   - component: {fileID: 173048323}
   - component: {fileID: 173048322}
+  - component: {fileID: 173048325}
   m_Layer: 0
   m_Name: Quest Manager
   m_TagString: Untagged
@@ -625,6 +626,24 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &173048325
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 173048321}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9e1c98baeb66007469f4fb668ec28968, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  enterMansionId: enter_mansion
+  centerCandlestickId: center_candlestick
+  remainingCandlesticksId: remaining_candlesticks_and_stockings
+  leaveHouseId: leave_through_front_door
+  enterHouseDepth: 40
+  leaveHouseOutsideMargin: 140
 --- !u!1001 &179069966
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -6470,6 +6489,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 3267701571120167798, guid: ffee79c8ba602a747bd7e7144dc28bb0, type: 3}
+      propertyPath: m_Materials.Array.data[0]
+      value: 
+      objectReference: {fileID: 2100000, guid: 2eef6262c5f161749b58655c200abf58, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects:
     - {fileID: 65702495048144492, guid: ffee79c8ba602a747bd7e7144dc28bb0, type: 3}
@@ -7241,6 +7264,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: 2
       objectReference: {fileID: 0}
+    - target: {fileID: 3267701571120167798, guid: ffee79c8ba602a747bd7e7144dc28bb0, type: 3}
+      propertyPath: m_Materials.Array.data[0]
+      value: 
+      objectReference: {fileID: 2100000, guid: 2eef6262c5f161749b58655c200abf58, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects:
     - {fileID: 65702495048144492, guid: ffee79c8ba602a747bd7e7144dc28bb0, type: 3}
@@ -7646,7 +7673,7 @@ Transform:
   m_GameObject: {fileID: 942022748}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0.5, z: 0, w: 0.8660254}
-  m_LocalPosition: {x: -492.17468, y: 1946.3, z: -1515.25}
+  m_LocalPosition: {x: -584.9, y: 1946.3, z: -1222.6}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -9006,7 +9033,7 @@ MonoBehaviour:
   seatCameraLocalRotation: {x: 7.0000014, y: 0, z: 0}
   startDelay: 0.5
   minLineHold: 1.6
-  secondsPerChar: 0.085
+  secondsPerChar: 0.04
   radioLookYaw: 2
   driverLookYaw: -14
   panDuration: 0.55
@@ -9021,12 +9048,16 @@ MonoBehaviour:
   blackoutAt: 0.35
   blackoutFade: 0.5
   endingLines:
-  - "\u4E4B\u540E\uFF0C\u6211\u4ECE\u5BB6\u4E2D\u8D77\u6765\u3002\u4E00\u5207\u6B63\u5E38\uFF0C\u597D\u50CF\u4EC0\u4E48\u90FD\u6CA1\u6709\u53D1\u751F\u8FC7\u3002"
-  - "\u4F46\u90A3\u4E00\u665A\u7684\u7ECF\u5386\uFF0C\u5728\u8111\u888B\u4E2D\u6325\u4E4B\u4E0D\u53BB\uFF0C\u90A3\u4E2A\u5C4B\u5B50\u5230\u5E95\u60F3\u544A\u8BC9\u6211\u4EC0\u4E48\u2026\u2026\n\u800C\u6211\u56E0\u4E3A\u4E0D\u77E5\u9053\u8DEF\uFF0C\u4E5F\u65E0\u4ECE\u77E5\u9053\u4E00\u5207\u7684\u771F\u76F8\u4E86"
-  - "\u4F60\u771F\u7684\u53EA\u60F3\u8FD9\u6837\u5B50\u5C31\u7ED3\u675F\u5417\u2026\u2026"
-  subtitleFontSize: 38
-  subtitleMinHold: 3.8
-  subtitleSecondsPerChar: 0.05
+  - Afterward, I woke up at home. Everything was normal, as if nothing had ever happened.
+  - 'But that night lingered in my mind, refusing to fade. What was that house trying
+    to tell me...
+
+    And because I didn''t know the way, I could never learn the
+    truth.'
+  - Is this really how you want it to end...?
+  subtitleFontSize: 34
+  subtitleMinHold: 4
+  subtitleSecondsPerChar: 0.035
   subtitleFadeIn: 0.9
   subtitleFadeOut: 0.7
   keepLastSubtitle: 1
@@ -10069,6 +10100,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: 3
       objectReference: {fileID: 0}
+    - target: {fileID: 3267701571120167798, guid: ffee79c8ba602a747bd7e7144dc28bb0, type: 3}
+      propertyPath: m_Materials.Array.data[0]
+      value: 
+      objectReference: {fileID: 2100000, guid: 2eef6262c5f161749b58655c200abf58, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects:
     - {fileID: 65702495048144492, guid: ffee79c8ba602a747bd7e7144dc28bb0, type: 3}
@@ -11580,19 +11615,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -3321919801592875672, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 0.9165727
+      value: 0.999796
       objectReference: {fileID: 0}
     - target: {fileID: -3321919801592875672, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.x
-      value: 0.042790983
+      value: 0.013572873
       objectReference: {fileID: 0}
     - target: {fileID: -3321919801592875672, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.y
-      value: 0.38340008
+      value: -0.014290228
       objectReference: {fileID: 0}
     - target: {fileID: -3321919801592875672, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.z
-      value: -0.105204046
+      value: 0.004429663
       objectReference: {fileID: 0}
     - target: {fileID: -3153535790306996272, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.w
@@ -12080,19 +12115,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6515712193588681746, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 0.9732145
+      value: 0.9984876
       objectReference: {fileID: 0}
     - target: {fileID: 6515712193588681746, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.x
-      value: 0.072574235
+      value: 0.054385033
       objectReference: {fileID: 0}
     - target: {fileID: 6515712193588681746, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.y
-      value: 0.21190508
+      value: -0.0077851997
       objectReference: {fileID: 0}
     - target: {fileID: 6515712193588681746, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.z
-      value: -0.05179507
+      value: 0.0020689114
       objectReference: {fileID: 0}
     - target: {fileID: 6655383506977046455, guid: f11f34bc2f56d8c40a988bb78eaec037, type: 3}
       propertyPath: m_LocalRotation.w
@@ -12974,6 +13009,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 278743214}
     m_Modifications:
+    - target: {fileID: 782155781870961328, guid: ed036453531426547a749393b07cf014, type: 3}
+      propertyPath: m_Materials.Array.data[0]
+      value: 
+      objectReference: {fileID: 2100000, guid: cb253fb0df833be4195b072578cf1d4c, type: 2}
     - target: {fileID: 2856132051383870196, guid: ed036453531426547a749393b07cf014, type: 3}
       propertyPath: m_IsActive
       value: 0
@@ -12994,6 +13033,10 @@ PrefabInstance:
       propertyPath: m_ConstrainProportionsScale
       value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 3660973367140969240, guid: ed036453531426547a749393b07cf014, type: 3}
+      propertyPath: m_Materials.Array.data[0]
+      value: 
+      objectReference: {fileID: 2100000, guid: 2eef6262c5f161749b58655c200abf58, type: 2}
     - target: {fileID: 5390340114287429360, guid: ed036453531426547a749393b07cf014, type: 3}
       propertyPath: m_Name
       value: Enemy 1
@@ -13042,6 +13085,7 @@ PrefabInstance:
     m_RemovedGameObjects:
     - {fileID: 3137602889055816137, guid: ed036453531426547a749393b07cf014, type: 3}
     - {fileID: 2269315821441615362, guid: ed036453531426547a749393b07cf014, type: 3}
+    - {fileID: 6089365145516780559, guid: ed036453531426547a749393b07cf014, type: 3}
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: ed036453531426547a749393b07cf014, type: 3}

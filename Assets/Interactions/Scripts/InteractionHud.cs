@@ -71,7 +71,12 @@ namespace CandleFlame.Interactions
 
         public void Show(Goods goods, bool gamepad = false)
         {
-            if (Inspecting) return;
+            if (Inspecting || goods == null) return;
+            if (!isActiveAndEnabled)
+            {
+                // 组件被禁用时（例如 GameOver 界面弹出）不再打开档案预览，免得留下半初始化状态
+                return;
+            }
             usingPad = gamepad;
             openedFrame = Time.frameCount;
             previousTime = Time.timeScale;
@@ -99,13 +104,26 @@ namespace CandleFlame.Interactions
 
         void SetItem(Goods goods)
         {
+            if (goods == null) return;
             document = goods;
             if (replica) Destroy(replica);
-            replica = Instantiate(player.Model(goods),display.transform);
-            replica.transform.localPosition = Vector3.forward;
-            replica.transform.localRotation = Quaternion.identity;
+            replica = null;
+            GameObject prefab = player != null ? player.Model(goods) : null;
+            if (display != null && prefab != null)
+            {
+                replica = Instantiate(prefab, display.transform);
+                if (replica != null)
+                {
+                    replica.transform.localPosition = Vector3.forward;
+                    replica.transform.localRotation = Quaternion.identity;
+                }
+            }
+            else if (prefab == null)
+            {
+                Debug.LogWarning("[InteractionHud] 物品没有可预览的模型：" + goods.title, this);
+            }
             scroll = Vector2.zero;
-            display.orthographicSize = .32f;
+            if (display != null) display.orthographicSize = .32f;
             float textHeight = bodyStyle.CalcHeight(new GUIContent(Body),470)+6;
             maxScroll = Mathf.Max(0,textHeight-Page.height);
         }
@@ -114,14 +132,24 @@ namespace CandleFlame.Interactions
         {
             if (!Inspecting) return;
             document = null;
-            display.targetTexture = null;
-            Destroy(display.gameObject);
-            surface.Release();
-            Destroy(surface);
+            if (display != null)
+            {
+                display.targetTexture = null;
+                Destroy(display.gameObject);
+            }
+            display = null;
+            // replica 是 display 的子物体，随 display 一起销毁；立刻清空字段，避免销毁延迟期间访问到空引用
+            replica = null;
+            if (surface != null)
+            {
+                surface.Release();
+                Destroy(surface);
+            }
+            surface = null;
             Time.timeScale = previousTime;
             Cursor.lockState = previousCursor;
             Cursor.visible = previousVisible;
-            player.SetInspection(false);
+            if (player != null) player.SetInspection(false);
             // Unity 编辑器的 Game 视图会在按 Esc 时自己解锁鼠标；关完档案后再抢回来两帧，免得编辑器把锁覆盖掉。
             if (previousCursor == CursorLockMode.Locked) recaptureCursorFrames = 2;
         }
@@ -179,20 +207,27 @@ namespace CandleFlame.Interactions
             // 鼠标被锁在屏幕中间时，滚轮照样直接滚报纸文本（原来靠指针在右半页才滚）。
             if (document.item == Item.Document && Mathf.Abs(Input.mouseScrollDelta.y) > 0.0001f)
                 scroll.y = Mathf.Clamp(scroll.y + Input.mouseScrollDelta.y * 20f, 0, maxScroll);
-            replica.transform.Rotate(Vector3.up,-turn.x*135*dt,Space.World);
-            replica.transform.Rotate(Vector3.right,turn.y*135*dt,Space.World);
-            display.orthographicSize = Mathf.Clamp(display.orthographicSize-zoom*.35f*dt,.12f,.65f);
+            if (replica != null)
+            {
+                replica.transform.Rotate(Vector3.up,-turn.x*135*dt,Space.World);
+                replica.transform.Rotate(Vector3.right,turn.y*135*dt,Space.World);
+            }
+            if (display != null)
+                display.orthographicSize = Mathf.Clamp(display.orthographicSize-zoom*.35f*dt,.12f,.65f);
             if (Input.GetMouseButton(0) && Input.mousePosition.x < Screen.width*.55f)
             {
-                replica.transform.Rotate(Vector3.up,-Input.GetAxis("Mouse X")*6,Space.World);
-                replica.transform.Rotate(Vector3.right,Input.GetAxis("Mouse Y")*6,Space.World);
+                if (replica != null)
+                {
+                    replica.transform.Rotate(Vector3.up,-Input.GetAxis("Mouse X")*6,Space.World);
+                    replica.transform.Rotate(Vector3.right,Input.GetAxis("Mouse Y")*6,Space.World);
+                }
             }
-            if (document.item != Item.Document && Input.mousePosition.x < Screen.width*.55f)
+            if (document.item != Item.Document && Input.mousePosition.x < Screen.width*.55f && display != null)
                 display.orthographicSize = Mathf.Clamp(display.orthographicSize-Input.mouseScrollDelta.y*.03f,.12f,.65f);
             if (Input.GetMouseButtonDown(1) || OpenHeld)
             {
-                replica.transform.localRotation = Quaternion.identity;
-                display.orthographicSize = .32f;
+                if (replica != null) replica.transform.localRotation = Quaternion.identity;
+                if (display != null) display.orthographicSize = .32f;
             }
         }
 
@@ -234,7 +269,7 @@ namespace CandleFlame.Interactions
                 GUI.color = new Color(.045f,.04f,.04f);
                 GUI.DrawTexture(new Rect(-2000,-2000,5280,4720),Texture2D.whiteTexture);
                 GUI.color = Color.white;
-                GUI.DrawTexture(new Rect(68,74,560,560),surface);
+                if (surface != null) GUI.DrawTexture(new Rect(68,74,560,560),surface);
                 string modelHelp = "拖动旋转   ·   滚轮缩放   ·   右键复位";
 #if ENABLE_INPUT_SYSTEM
                 if (usingPad) modelHelp = "右摇杆旋转   ·   LT / RT 缩放   ·   X 复位";
@@ -269,6 +304,7 @@ namespace CandleFlame.Interactions
                 if (GUI.Button(exit,GUIContent.none,GUIStyle.none)) Close();
                 return;
             }
+            if (player == null) return;
             for (int i=0;i<notices.Count;i++)
             {
                 float left = notices[i].expires - Time.time;

@@ -107,6 +107,10 @@ public static class EnemyTestSceneBuilder
         // 敌人音源（Enemy_Move.SetupAudio 也会自动配置，这里先挂上并填好参数）
         var enemyAudio = enemyRoot.AddComponent<AudioSource>();
         enemyAudio.playOnAwake = false;
+        enemyAudio.spatialBlend = 1f;   // 3D 音源：近大远小
+        enemyAudio.rolloffMode = AudioRolloffMode.Linear;
+        enemyAudio.minDistance = 60f;
+        enemyAudio.maxDistance = 1400f;
 
         var enemy = enemyRoot.AddComponent<Enemy_>();
         var enemyMove = enemyRoot.AddComponent<Enemy_Move>();
