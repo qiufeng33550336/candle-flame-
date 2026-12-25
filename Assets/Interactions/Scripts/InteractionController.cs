@@ -415,7 +415,12 @@ namespace CandleFlame.Interactions
             if (down && holding == Move.None)
             {
                 if (choice == Move.Take) { Pickup(focus); return; }
-                if (choice == Move.Door) { focus.Swing(eye.position); return; }
+                if (choice == Move.Door)
+                {
+                    if (focus.DoorBlockReason is string reason) hud.Toast(reason);
+                    else focus.Swing(eye.position);
+                    return;
+                }
                 if (choice == Move.None) return;
                 holding = choice;
                 target = focus;
@@ -469,7 +474,7 @@ namespace CandleFlame.Interactions
                 {
                     case Kind.Door:
                         if (f.Moving) return Move.None;
-                        label = f.locked ? "已上锁" : f.Open ? "关门" : "开门";
+                        label = f.DoorBlockReason != null ? "已上锁" : f.Open ? "关门" : "开门";
                         return Move.Door;
                     case Kind.Window:
                     case Kind.Tunnel:
@@ -749,16 +754,9 @@ namespace CandleFlame.Interactions
                     var bottle = hand;
                     hand = null;
                     bottle.transform.SetParent(null,true);
-                    var collider = bottle.AddComponent<CapsuleCollider>();
-                    collider.radius = .055f;
-                    collider.height = .32f;
-                    Physics.IgnoreCollision(collider, body);
-                    var rb = bottle.AddComponent<Rigidbody>();
-                    rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-                    rb.velocity = (eye.forward * 9 + Vector3.up * 2) * Mathf.Sqrt(unit);
-                    rb.angularVelocity = eye.right * 6;
-                    bottle.AddComponent<ThrownBottle>().impact = (point, other) => Impact?.Invoke(point,other);
-                    Destroy(bottle,10);
+                    var projectile = bottle.AddComponent<ThrownBottle>();
+                    projectile.impact = (point, other) => Impact?.Invoke(point, other);
+                    projectile.Launch(eye, body, unit);
                     throwFollowThrough = true;
                     throwHandPosition = releaseHand;
                 }

@@ -49,6 +49,14 @@ public class Enemy_ : MonoBehaviour
     private EnemyState curState;
     private bool hasEnteredState;
     private bool activated;
+    private float stunnedUntil;
+    public bool IsStunned => Time.time < stunnedUntil;
+
+    public void Stun(float seconds)
+    {
+        if (!activated) return;
+        stunnedUntil = Mathf.Max(stunnedUntil, Time.time + seconds);
+    }
 
     /// <summary>玩家物体引用，Enemy_Move 等组件从这里取。</summary>
     public GameObject Target => target;
@@ -137,6 +145,7 @@ public class Enemy_ : MonoBehaviour
 
     private void Update()
     {
+        if (IsStunned) return;
         if (!activated)
         {
             // 待机：原地不动，不切 Stay / Move
