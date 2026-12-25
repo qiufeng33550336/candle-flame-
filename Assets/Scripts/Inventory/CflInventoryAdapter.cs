@@ -133,6 +133,7 @@ public class CflInventoryAdapter : InventoryPort
         {
             InputAction action = hotbarActions[i];
             if (action == null || !action.WasPerformedThisFrame()) continue;
+            InputDeviceTracker.Notify(action);
             inventory.Select(i);
             return;
         }
@@ -147,10 +148,13 @@ public class CflInventoryAdapter : InventoryPort
         if (interactionHud != null && interactionHud.Inspecting) return;
         if (controller != null && (controller.Busy || controller.IsHolding)) return;
         if (PlayerInteraction.InteractionLocked) return;
+        InputDeviceTracker.Notify(scrollAction);
 
-        float y = scrollAction.ReadValue<Vector2>().y;
-        if (Mathf.Abs(y) < 0.01f) return;
-        int direction = y > 0f ? -1 : 1;
+        Vector2 scroll = scrollAction.ReadValue<Vector2>();
+        int direction;
+        if (Mathf.Abs(scroll.x) > 0.5f) direction = scroll.x > 0f ? 1 : -1;      // 手柄方向键：右 = 下一格
+        else if (Mathf.Abs(scroll.y) > 0.01f) direction = scroll.y > 0f ? -1 : 1; // 滚轮上 = 往左一格
+        else return;
         int start = inventory.SelectedIndex;
         for (int step = 1; step <= Inventory.SlotCount; step++)
         {
@@ -209,6 +213,7 @@ public class CflInventoryAdapter : InventoryPort
                 goodsBySlot[i] = goods;
             }
             if (item == Item.Matches) goods.matches = slot.count;
+            if (item == Item.Candle) goods.count = slot.count;
         }
         RefreshSlots();
     }
@@ -265,22 +270,58 @@ public class CflInventoryAdapter : InventoryPort
     public override bool TryAdd(Goods goods)
     {
         if (!CanAdd(goods) || !TryToType(goods.item, out CflItemType type)) return false;
+
         int candleSlot = -1;
+        bool candleSlotWasEmpty = false;
         if (goods.item == Item.Candle)
         {
+            int max = CflItems.GetMaxStack(type);
+            // 先找能叠的蜡烛格（AddItem 也是先填已有堆叠）。
             for (int i = 0; i < Inventory.SlotCount; i++)
             {
-                if (!inventory.Slots[i].IsEmpty) continue;
-                candleSlot = i;
-                break;
+                InventorySlot slot = inventory.Slots[i];
+                if (!slot.IsEmpty && slot.type == type && slot.count < max)
+                {
+                    candleSlot = i;
+                    break;
+                }
+            }
+            if (candleSlot < 0)
+            {
+                for (int i = 0; i < Inventory.SlotCount; i++)
+                {
+                    if (!inventory.Slots[i].IsEmpty) continue;
+                    candleSlot = i;
+                    candleSlotWasEmpty = true;
+                    break;
+                }
             }
         }
 
         if (inventory.AddItem(type, AmountOf(goods)) != 0) return false;
-        if (candleSlot >= 0)
+
+        if (goods.item == Item.Candle && candleSlot >= 0)
         {
-            // Candles do not stack. Keep their flame, remaining time and model on pickup or retrieval.
-            goodsBySlot[candleSlot] = goods;
+            if (candleSlotWasEmpty)
+            {
+                // 新占的格子：用捡来这份 Goods 保留它的模型 / 剩余时间 / 点燃状态。
+                goodsBySlot[candleSlot] = goods;
+                goods.count = inventory.Slots[candleSlot].count;
+            }
+            else
+            {
+                // 并进已有的一摞：原来没点、新来的点着，就接新来的点燃状态。
+                Goods existing = goodsBySlot[candleSlot];
+                if (existing != null && !ReferenceEquals(existing, goods))
+                {
+                    if (goods.lit && !existing.lit)
+                    {
+                        existing.lit = true;
+                        existing.remaining = goods.remaining;
+                    }
+                    existing.count = inventory.Slots[candleSlot].count;
+                }
+            }
             RefreshSlots();
         }
         return true;
@@ -304,6 +345,15 @@ public class CflInventoryAdapter : InventoryPort
         goodsBySlot[index] = null;
         RefreshSlots();
         return true;
+    }
+
+    public override bool RemoveOne(Goods goods)
+    {
+        if (goods == null || inventory == null) return false;
+        int index = IndexOf(goods);
+        if (index < 0) return false;
+        if (inventory.Slots[index].IsEmpty) return false;
+        return inventory.RemoveAt(index, 1) > 0;
     }
 
     public override void Select(int index)

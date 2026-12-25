@@ -20,6 +20,10 @@ public class CarEndingTrigger : MonoBehaviour
     [Tooltip("留空会自动取 QuestManager 里 NextQuest 为空的那条任务（最后一步）。")]
     [SerializeField] private QuestSO finalQuest;
 
+    [InspectorName("开场期间也要显示车的任务")]
+    [Tooltip("这条任务还在进行时（刚下车的开场）也显示车、司机、录音机、车灯；完成后照旧隐藏，等最后一条任务再露面。")]
+    [SerializeField] private string openingQuestId = "enter_mansion";
+
     [InspectorName("车（Car 根物体）")]
     [Tooltip("留空会自动按名字查找 Car。")]
     [SerializeField] private Transform carRoot;
@@ -83,7 +87,9 @@ public class CarEndingTrigger : MonoBehaviour
         QuestSO quest = FindFinalQuest();
         QuestData state = manager != null && quest != null ? manager.GetQuest(quest.QuestId) : null;
         questCompleted = state?.Status == QuestStatus.Completed;
-        bool visible = !requireFinalQuestCompleted || questCompleted ||
+        bool opening = manager != null && !string.IsNullOrEmpty(openingQuestId) &&
+                       manager.IsInProgress(openingQuestId);
+        bool visible = !requireFinalQuestCompleted || questCompleted || opening ||
                        state?.Status == QuestStatus.InProgress || (sequence != null && sequence.IsRunning);
 
         if (carRoot != null && carRoot.gameObject.activeSelf != visible)

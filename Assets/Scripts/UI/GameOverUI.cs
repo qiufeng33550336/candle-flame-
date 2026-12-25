@@ -4,11 +4,12 @@ using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-/// <summary>GameOver 的类型：被怪物抓到的非正常死亡 / 到达正常结局。</summary>
+/// <summary>GameOver 的类型：被怪物抓到的非正常死亡 / 在黑暗里被恐惧吞掉的死亡 / 到达正常结局。</summary>
 public enum GameOverKind
 {
     AbnormalDeath,
-    NormalEnding
+    NormalEnding,
+    FearDeath
 }
 
 /// <summary>
@@ -62,6 +63,9 @@ public class GameOverUI : MonoBehaviour
     /// <summary>被怪物抓到的非正常死亡界面（带「重新开始游戏」）。</summary>
     public static void ShowAbnormalDeath() => Show(GameOverKind.AbnormalDeath);
 
+    /// <summary>恐惧机制触发的死亡界面（黑暗 10 秒恐惧 + 恐惧 10 秒倒下）。</summary>
+    public static void ShowFearDeath() => Show(GameOverKind.FearDeath);
+
     /// <summary>正常结局界面（带「返回主界面」）。</summary>
     public static void ShowNormalEnding() => Show(GameOverKind.NormalEnding);
 
@@ -99,7 +103,7 @@ public class GameOverUI : MonoBehaviour
 
         if (rootCanvas != null) Destroy(rootCanvas);
 
-        bool death = kind == GameOverKind.AbnormalDeath;
+        bool death = kind != GameOverKind.NormalEnding;
 
         var canvasGo = new GameObject("GameOver Canvas");
         canvasGo.transform.SetParent(transform, false);
@@ -132,7 +136,7 @@ public class GameOverUI : MonoBehaviour
 
         if (death)
         {
-            BuildDeath(canvasGo.transform);
+            BuildDeath(canvasGo.transform, kind);
         }
         else
         {
@@ -175,10 +179,11 @@ public class GameOverUI : MonoBehaviour
         }
     }
 
-    private void BuildDeath(Transform parent)
+    private void BuildDeath(Transform parent, GameOverKind kind)
     {
-        var title = CreateText(parent, "Title", "YOU WERE CAUGHT", 88, new Vector2(0f, 170f),
-            new Vector2(1400f, 140f), new Color(0.86f, 0.22f, 0.18f, 1f));
+        bool fear = kind == GameOverKind.FearDeath;
+        var title = CreateText(parent, "Title", fear ? "CONSUMED BY FEAR" : "YOU WERE CAUGHT", fear ? 78 : 88,
+            new Vector2(0f, 170f), new Vector2(1400f, 140f), new Color(0.86f, 0.22f, 0.18f, 1f));
         AddShadow(title, new Color(0f, 0f, 0f, 0.9f), new Vector2(4f, -4f));
 
         var subtitle = CreateText(parent, "Subtitle", "GAME OVER", 34, new Vector2(0f, 55f),

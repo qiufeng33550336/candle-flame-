@@ -241,6 +241,7 @@ namespace CandleFlame.Interactions
 
         void Label(Rect rect,string text,int size=22,bool center=false,float alpha=1)
         {
+            text = CflLang.T(text);
             var style = new GUIStyle {font=font,fontSize=size,wordWrap=true,
                 alignment=center ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft};
             if (!Inspecting)
@@ -270,11 +271,11 @@ namespace CandleFlame.Interactions
                 GUI.DrawTexture(new Rect(-2000,-2000,5280,4720),Texture2D.whiteTexture);
                 GUI.color = Color.white;
                 if (surface != null) GUI.DrawTexture(new Rect(68,74,560,560),surface);
-                string modelHelp = "拖动旋转   ·   滚轮缩放   ·   右键复位";
+                string modelHelp = CflLang.Pick("拖动旋转   ·   滚轮缩放   ·   右键复位", "Drag to rotate   ·   Scroll to zoom   ·   Right-click to reset");
 #if ENABLE_INPUT_SYSTEM
-                if (usingPad) modelHelp = "右摇杆旋转   ·   LT / RT 缩放   ·   X 复位";
+                if (usingPad) modelHelp = CflLang.Pick("右摇杆旋转   ·   LT / RT 缩放   ·   X 复位", "Right stick: rotate   ·   LT / RT: zoom   ·   X: reset");
 #else
-                if (usingPad) modelHelp = "左摇杆左右旋转   ·   X 复位";
+                if (usingPad) modelHelp = CflLang.Pick("左摇杆左右旋转   ·   X 复位", "Left stick: rotate   ·   X: reset");
 #endif
                 Label(new Rect(68,640,560,42),modelHelp,18,true);
                 Label(new Rect(700,74,520,60),document.title,32);
@@ -295,12 +296,12 @@ namespace CandleFlame.Interactions
                     GUI.color = Color.white;
                 }
                 GUI.EndGroup();
-                string help = maxScroll>0 ? (usingPad ? "左摇杆上下滚动" : "滚轮阅读") : "";
+                string help = maxScroll>0 ? (usingPad ? CflLang.Pick("左摇杆上下滚动", "Left stick: scroll") : CflLang.Pick("滚轮阅读", "Scroll: read")) : "";
                 if (document.item==Item.Document && player.archive.Count>1)
-                    help += usingPad ? "    LB / RB 切换" : "    Tab 切换";
+                    help += usingPad ? CflLang.Pick("    LB / RB 切换", "    LB / RB: switch") : CflLang.Pick("    Tab 切换", "    Tab: switch");
                 Label(new Rect(700,640,350,42),help,18);
                 var exit = new Rect(1070,640,130,42);
-                Label(exit,usingPad ? "B  退出" : "Esc  退出",20,true);
+                Label(exit,usingPad ? CflLang.Pick("B  退出", "B  Exit") : CflLang.Pick("Esc  退出", "Esc  Exit"),20,true);
                 if (GUI.Button(exit,GUIContent.none,GUIStyle.none)) Close();
                 return;
             }
@@ -314,7 +315,7 @@ namespace CandleFlame.Interactions
             if (lines.Count>0) Label(new Rect(180,540,920,55),lines.Peek(),24,true,Mathf.Clamp01(lineTime*3));
             if (player.Busy) return;
             if (!player.IsHolding)
-                Label(new Rect(32,22,320,40),player.Gamepad ? "Y 查看文件" : "Tab 查看文件",18);
+                Label(new Rect(32,22,320,40),player.Gamepad ? CflLang.Pick("Y 查看文件", "Y  Files") : CflLang.Pick("Tab 查看文件", "Tab  Files"),18);
             string prompt = player.Prompt;
             // 只在真要显示按键时才画；不显示无提示时的「·」中心点。
             if (!player.ExternalPrompt && prompt != null && !prompt.StartsWith("空格"))

@@ -258,7 +258,16 @@ namespace CandleFlame.Interactions
                 if (g.remaining <= 0f)
                 {
                     g.lit = false;
-                    bag.Remove(g);
+                    if (g.count > 1)
+                    {
+                        // 一摞里烧完一根：只扣一根，剩下的回到没点过的状态。
+                        if (bag.RemoveOne(g)) g.remaining = 150f;
+                        else bag.Remove(g);
+                    }
+                    else
+                    {
+                        bag.Remove(g);
+                    }
                     hud.Toast("蜡烛已燃尽");
                 }
             }
@@ -351,7 +360,8 @@ namespace CandleFlame.Interactions
             bool down = Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.JoystickButton0);
             bool pressed = Input.GetKey(KeyCode.F) || Input.GetKey(KeyCode.JoystickButton0);
             if (down) Gamepad = Input.GetKeyDown(KeyCode.JoystickButton0);
-            bool cross = Input.GetKeyDown(KeyCode.Space) || Keyboard.current?.spaceKey.wasPressedThisFrame == true;
+            bool cross = Input.GetKeyDown(KeyCode.Space) || Keyboard.current?.spaceKey.wasPressedThisFrame == true ||
+                         UnityEngine.InputSystem.Gamepad.current?.buttonSouth.wasPressedThisFrame == true;
             if (IsHolding)
             {
                 if (shared) pressed = action.IsPressed();
@@ -395,6 +405,7 @@ namespace CandleFlame.Interactions
             // 使用物品：鼠标左键、点了就生效，不再长按蓄力。报纸等同按 Tab 打开档案查看器。
             if (useAction != null && useAction.WasPerformedThisFrame())
             {
+                InputDeviceTracker.Notify(useAction);
                 Move itemChoice = Choose(null, out string itemLabel);
                 if (itemChoice == Move.Read)
                 {
@@ -479,7 +490,11 @@ namespace CandleFlame.Interactions
                         return Move.Door;
                     case Kind.Window:
                     case Kind.Tunnel:
-                        label = f.kind == Kind.Window ? "空格 · 翻窗" : "空格 · 穿洞";
+                        // 手柄用 A（和交互同一颗键），键盘仍是空格。
+                        if (InputDeviceTracker.LastWasGamepad)
+                            label = f.kind == Kind.Window ? "翻窗" : "穿洞";
+                        else
+                            label = f.kind == Kind.Window ? "空格 · 翻窗" : "空格 · 穿洞";
                         return Move.Cross;
                     case Kind.Pickup:
                         if (f.goods.item == Item.Knife && archive.Count < 3)
@@ -797,18 +812,41 @@ namespace CandleFlame.Interactions
                         yield return new WaitForSeconds(.3f);
                         yield return Slide(hand.transform,home,0,.55f);
                     }
-                    else if (bag.Remove(item))
+                    else
                     {
-                        f.goods = item;
-                        RefreshStand(f);
-                        var released = grip.InverseTransformPoint(hand.transform.position - hand.transform.up * (.067f * unit));
-                        hand.SetActive(false);
-                        Destroy(hand);
-                        hand = null;
-                        for (float t = 0; t < .34f; t += Time.deltaTime)
+                        bool fromStack = item.count > 1;
+                        Goods placed = item;
+                        bool canPlace;
+                        if (fromStack)
                         {
-                            Withdraw(released, t / .34f);
-                            yield return null;
+                            // 一摞蜡烛只放一根上烛台：给烛台一根独立的副本，原格剩下一摞没点的。
+                            placed = CloneGoods(item);
+                            canPlace = bag.RemoveOne(item);
+                            if (canPlace)
+                            {
+                                item.lit = false;
+                                item.remaining = 150f;
+                            }
+                        }
+                        else
+                        {
+                            canPlace = bag.Remove(item);
+                        }
+
+                        if (canPlace)
+                        {
+                            f.goods = placed;
+                            RefreshStand(f);
+                            var released = grip.InverseTransformPoint(hand.transform.position - hand.transform.up * (.067f * unit));
+                            hand.SetActive(false);
+                            Destroy(hand);
+                            hand = null;
+                            if (fromStack) shown = null; // 让 SyncHand 给剩下的一摞重新建手模
+                            for (float t = 0; t < .34f; t += Time.deltaTime)
+                            {
+                                Withdraw(released, t / .34f);
+                                yield return null;
+                            }
                         }
                     }
                 }
@@ -827,6 +865,16 @@ namespace CandleFlame.Interactions
             item.lit = true;
             bag.Changed(item);
             Report?.Invoke("Ignite",item.title);
+        }
+
+        static Goods CloneGoods(Goods g)
+        {
+            return new Goods
+            {
+                item = g.item, title = g.title, description = g.description, text = g.text,
+                id = g.id, matches = g.matches, remaining = g.remaining, lit = g.lit,
+                guarded = g.guarded, displayPrefab = g.displayPrefab, count = 1,
+            };
         }
 
         public void RefreshStand(FocusObject stand)

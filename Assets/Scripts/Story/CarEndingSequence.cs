@@ -248,16 +248,36 @@ public class CarEndingSequence : MonoBehaviour
         PlayForPreview();
     }
 
+    private static readonly string[] ChineseEndingLines =
+    {
+        "之后，我从家中起来。一切正常，好像什么都没有发生过。",
+        "但那一晚的经历，在脑袋中挥之不去，那个屋子到底想告诉我什么......",
+        "你真的只想这样子就结束吗......",
+    };
+
     private List<DialogueLine> GetDialogue()
     {
-        if (dialogue != null && dialogue.Count > 0) return dialogue;
-        return new List<DialogueLine>
+        if (CflLang.IsEnglish)
+        {
+            if (dialogue != null && dialogue.Count > 0) return dialogue;
+            return new List<DialogueLine>
         {
             new DialogueLine { speaker = "Boss (Recorder)", text = "Well done, child. Your task is complete. They will be grateful for your gifts.\nYou have brought light back to their darkness. May God bless you.", focus = DialogueLine.Focus.Radio, holdSeconds = 5.2f },
             new DialogueLine { speaker = "Driver", text = "...", focus = DialogueLine.Focus.Driver, holdSeconds = 2.0f },
             new DialogueLine { speaker = "Lilith", text = "I", focus = DialogueLine.Focus.Front, holdSeconds = 1.4f },
             new DialogueLine { speaker = "Driver (?)", text = "...That guy, really...", focus = DialogueLine.Focus.Driver, holdSeconds = 2.4f },
-            new DialogueLine { speaker = "Lilith", text = "What?", focus = DialogueLine.Focus.Driver, holdSeconds = 1.5f },
+                new DialogueLine { speaker = "Lilith", text = "What?", focus = DialogueLine.Focus.Driver, holdSeconds = 1.5f },
+            };
+        }
+
+        // 中文（策划原文）。英文走上面的默认英文台词 / Inspector 里配的 dialogue。
+        return new List<DialogueLine>
+        {
+            new DialogueLine { speaker = "老板（录音机）", text = "做得好，孩子。你的任务完成了。他们会感谢你的礼物的。\n你重新帮他们照亮了黑暗，愿上帝感谢你", focus = DialogueLine.Focus.Radio, holdSeconds = 5.2f },
+            new DialogueLine { speaker = "司机", text = "……", focus = DialogueLine.Focus.Driver, holdSeconds = 2.0f },
+            new DialogueLine { speaker = "莉莉丝", text = "我", focus = DialogueLine.Focus.Front, holdSeconds = 1.4f },
+            new DialogueLine { speaker = "司机（？）", text = "……那家伙，可真是......", focus = DialogueLine.Focus.Driver, holdSeconds = 2.4f },
+            new DialogueLine { speaker = "莉莉丝", text = "啥？", focus = DialogueLine.Focus.Driver, holdSeconds = 1.5f },
         };
     }
 
@@ -392,7 +412,7 @@ public class CarEndingSequence : MonoBehaviour
         yield return new WaitForSeconds(0.55f);
 
         // ---- 黑屏字幕 ----
-        var subs = endingLines ?? Array.Empty<string>();
+        var subs = CflLang.IsEnglish ? (endingLines ?? Array.Empty<string>()) : ChineseEndingLines;
         for (int i = 0; i < subs.Length; i++)
         {
             string textLine = subs[i];
