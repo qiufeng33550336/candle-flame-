@@ -1,0 +1,22 @@
+《烛火》黑暗机制闪帧、边框与声音素材来源
+========================================
+
+1. jump_scare.png（恐惧值涨满时闪一次）
+   主人 2026-12-25 给的第一张图，原图 625×661（存档：
+   E:\DeepSeek-working\cfl-tools\_art\scare_frame_1_origin.jpg）。
+   处理：裁成 16:9 → 放大到 1920×1080，加暗红滤镜与红色暗角。
+
+2. hallucination_lunge.png（恐惧状态下 10 秒没有安全光：幻觉有人刺向自己）
+   主人 2026-12-25 给的第二张图，原图 867×756（存档：
+   E:\DeepSeek-working\cfl-tools\_art\scare_frame_2_origin.jpg）。
+   处理：裁成 16:9 → 放大到 1920×1080，加暗红滤镜与红色暗角。
+
+3. fear_border.png（恐惧状态、心跳响起时四周的血色边框）
+   复用 PAW 工程（E:\program-after-work）的追逐血效贴图「图片透明处理 1.png」，
+   1280×753，原样拷入，未改画面。
+
+4. fear_breathing.mp3（恐惧状态下的喘息声）
+   原作：Female Breathing heavily，作者 OwlStorm，Freesound #151206
+   https://freesound.org/people/OwlStorm/sounds/151206
+   许可：CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+   改动：无（Freesound 高质量 MP3 预览，16 秒，代码里循环播放）。

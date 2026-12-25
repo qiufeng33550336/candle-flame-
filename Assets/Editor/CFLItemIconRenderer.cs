@@ -32,7 +32,7 @@ public static class CFLItemIconRenderer
         RenderAll();
     }
 
-    [MenuItem("CFL/Render Inventory Icons (物品图标快照)")]
+    [MenuItem("Tools/CFL/Render Inventory Icons (物品图标快照)")]
     public static void RenderAll()
     {
         Directory.CreateDirectory(OutDir);

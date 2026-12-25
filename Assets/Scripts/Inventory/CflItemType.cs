@@ -27,6 +27,7 @@ public static class CflItems
 {
     public const int MatchboxMaxCharges = 10;
     public const int NewspaperMaxPages = 3;
+    public const int CandleMaxStack = 5;
 
     public static bool IsValid(CflItemType type)
     {
@@ -61,23 +62,23 @@ public static class CflItems
     {
         switch (type)
         {
-            case CflItemType.Candle: return "蜡烛";
-            case CflItemType.EmptyBottle: return "空瓶";
-            case CflItemType.Knife: return "菜刀";
-            case CflItemType.Matchbox: return "火柴盒";
-            case CflItemType.Newspaper: return "报纸";
+            case CflItemType.Candle: return CflLang.Pick("蜡烛", "Candle");
+            case CflItemType.EmptyBottle: return CflLang.Pick("空瓶", "Empty Bottle");
+            case CflItemType.Knife: return CflLang.Pick("菜刀", "Kitchen Knife");
+            case CflItemType.Matchbox: return CflLang.Pick("火柴盒", "Matchbox");
+            case CflItemType.Newspaper: return CflLang.Pick("报纸", "Newspaper");
             default: return string.Empty;
         }
     }
 
-    /// <summary>火柴盒的 count 是剩余根数，所以一盒最多十；蜡烛各自有时间，不叠。</summary>
+    /// <summary>火柴盒的 count 是剩余根数，所以一盒最多十；空瓶和蜡烛可叠。</summary>
     public static int GetMaxStack(CflItemType type)
     {
         switch (type)
         {
             case CflItemType.EmptyBottle: return 5;
             case CflItemType.Matchbox: return MatchboxMaxCharges;
-            case CflItemType.Candle:
+            case CflItemType.Candle: return CandleMaxStack;
             case CflItemType.Knife: return 1;
             case CflItemType.Newspaper: return NewspaperMaxPages;
             default: return 0;

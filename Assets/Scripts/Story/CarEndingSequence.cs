@@ -64,6 +64,15 @@ public class CarEndingSequence : MonoBehaviour
     [InspectorName("相机本地朝向（欧拉角）")]
     [SerializeField] private Vector3 seatCameraLocalRotation = new Vector3(7f, 0f, 0f);
 
+    [Header("固定座位（车缩放后：演出期间把 Player 钉在这里，不吃重力）")]
+    [InspectorName("启用固定座位")]
+    [Tooltip("勾上 = 用下面的固定坐标与朝向，忽略上面场景里序列化保存的旧落座位置。")]
+    [SerializeField] private bool useFixedSeatPose = true;
+    [InspectorName("固定座位坐标（世界坐标）")]
+    [SerializeField] private Vector3 fixedSeatPosition = new Vector3(-514.8f, 1918.2f, -1522.5f);
+    [InspectorName("固定座位朝向（欧拉角）")]
+    [SerializeField] private Vector3 fixedSeatRotation = new Vector3(0f, -60f, 0f);
+
     [Header("节奏")]
     [InspectorName("开始前停顿（秒）")]
     [Min(0f)] [SerializeField] private float startDelay = 0.5f;
@@ -93,6 +102,14 @@ public class CarEndingSequence : MonoBehaviour
     [SerializeField] private int bodyFontSize = 32;
     [InspectorName("说话人字号")]
     [SerializeField] private int speakerFontSize = 30;
+    [InspectorName("打字机：每字间隔（秒，0=瞬间显示）")]
+    [Min(0f)] [SerializeField] private float typingCharSeconds = 0.03f;
+    [InspectorName("打字音效概率")]
+    [Range(0f, 1f)] [SerializeField] private float typingSoundChance = 0.6f;
+    [InspectorName("打字音效音量")]
+    [Range(0f, 1f)] [SerializeField] private float typingSoundVolume = 0.2f;
+    [InspectorName("打字音效 Resources 路径（自动找 1~5）")]
+    [SerializeField] private string typingClipResourcePath = "Story/typing";
 
     [Header("视角倒地（沿用死亡动画参数）")]
     [InspectorName("倒地俯角（度）")]
@@ -163,10 +180,15 @@ public class CarEndingSequence : MonoBehaviour
     private readonly List<GameObject> hiddenObjects = new List<GameObject>();
     private readonly List<GameObject> disabledPlayerLights = new List<GameObject>();
     private CharacterController playerController;
+    private bool seatPinned;
+    private Vector3 pinnedSeatPosition;
+    private Quaternion pinnedSeatRotation;
     private bool playerControllerWasEnabled;
 
     private AudioSource radioSource;
     private AudioSource radioBossSource;
+    private AudioSource typingAudioSource;
+    private AudioClip[] typingClips;
     private static AudioClip fallbackRadioClip;
 
     private Canvas mainCanvas;
@@ -248,16 +270,36 @@ public class CarEndingSequence : MonoBehaviour
         PlayForPreview();
     }
 
+    private static readonly string[] ChineseEndingLines =
+    {
+        "之后，我从家中起来。一切正常，好像什么都没有发生过。",
+        "但那一晚的经历，在脑袋中挥之不去，那个屋子到底想告诉我什么......",
+        "你真的只想这样子就结束吗......",
+    };
+
     private List<DialogueLine> GetDialogue()
     {
-        if (dialogue != null && dialogue.Count > 0) return dialogue;
-        return new List<DialogueLine>
+        if (CflLang.IsEnglish)
+        {
+            if (dialogue != null && dialogue.Count > 0) return dialogue;
+            return new List<DialogueLine>
         {
             new DialogueLine { speaker = "Boss (Recorder)", text = "Well done, child. Your task is complete. They will be grateful for your gifts.\nYou have brought light back to their darkness. May God bless you.", focus = DialogueLine.Focus.Radio, holdSeconds = 5.2f },
             new DialogueLine { speaker = "Driver", text = "...", focus = DialogueLine.Focus.Driver, holdSeconds = 2.0f },
             new DialogueLine { speaker = "Lilith", text = "I", focus = DialogueLine.Focus.Front, holdSeconds = 1.4f },
             new DialogueLine { speaker = "Driver (?)", text = "...That guy, really...", focus = DialogueLine.Focus.Driver, holdSeconds = 2.4f },
-            new DialogueLine { speaker = "Lilith", text = "What?", focus = DialogueLine.Focus.Driver, holdSeconds = 1.5f },
+                new DialogueLine { speaker = "Lilith", text = "What?", focus = DialogueLine.Focus.Driver, holdSeconds = 1.5f },
+            };
+        }
+
+        // 中文（策划原文）。英文走上面的默认英文台词 / Inspector 里配的 dialogue。
+        return new List<DialogueLine>
+        {
+            new DialogueLine { speaker = "老板（录音机）", text = "做得好，孩子。你的任务完成了。他们会感谢你的礼物的。\n你重新帮他们照亮了黑暗，愿上帝感谢你", focus = DialogueLine.Focus.Radio, holdSeconds = 5.2f },
+            new DialogueLine { speaker = "司机", text = "……", focus = DialogueLine.Focus.Driver, holdSeconds = 2.0f },
+            new DialogueLine { speaker = "莉莉丝", text = "我", focus = DialogueLine.Focus.Front, holdSeconds = 1.4f },
+            new DialogueLine { speaker = "司机（？）", text = "……那家伙，可真是......", focus = DialogueLine.Focus.Driver, holdSeconds = 2.4f },
+            new DialogueLine { speaker = "莉莉丝", text = "啥？", focus = DialogueLine.Focus.Driver, holdSeconds = 1.5f },
         };
     }
 
@@ -289,6 +331,7 @@ public class CarEndingSequence : MonoBehaviour
         if (startDelay > 0f) yield return new WaitForSeconds(startDelay);
 
         var lines = GetDialogue();
+        LoadTypingClips();
         float boxAlpha = 0f;
 
         for (int i = 0; i < lines.Count; i++)
@@ -306,7 +349,7 @@ public class CarEndingSequence : MonoBehaviour
 
             // 对话框淡入
             speakerLabel.text = line.speaker;
-            bodyLabel.text = line.text;
+            bodyLabel.text = "";
             bodyLabel.fontSize = bodyFontSize;
             speakerLabel.fontSize = speakerFontSize;
             advanceRequested = false;
@@ -329,10 +372,40 @@ public class CarEndingSequence : MonoBehaviour
             SetCanvasGroup(dialogueGroup, 1f);
 
             // 停留时间：按字数自动，可被跳过
+            string lineText = line.text ?? "";
             float hold = line.holdSeconds > 0f
                 ? line.holdSeconds
-                : Mathf.Max(minLineHold, 0.9f + line.text.Length * secondsPerChar);
+                : Mathf.Max(minLineHold, 0.9f + lineText.Length * secondsPerChar);
             float elapsed = 0f;
+
+            // 打字机：每 typingCharSeconds 露一个字，按概率响一声；这段时间也算进整句停留。
+            if (typingCharSeconds > 0f && lineText.Length > 0)
+            {
+                int shown = 0;
+                float charClock = 0f;
+                while (shown < lineText.Length)
+                {
+                    float frame = Time.deltaTime;
+                    elapsed += frame;
+                    charClock += frame;
+                    while (charClock >= typingCharSeconds && shown < lineText.Length)
+                    {
+                        charClock -= typingCharSeconds;
+                        PlayTypingSound(lineText[shown++]);
+                    }
+                    bodyLabel.text = lineText.Substring(0, shown);
+                    if (elapsed > 0.2f && AdvancePressed())
+                    {
+                        bodyLabel.text = lineText; // 按一下先补全这句
+                        break;
+                    }
+                    yield return null;
+                }
+                yield return null; // 补全这一下按键不要带进下面的停留计时
+            }
+            else
+                bodyLabel.text = lineText;
+
             while (elapsed < hold)
             {
                 if (elapsed > 0.25f && AdvancePressed())
@@ -392,7 +465,7 @@ public class CarEndingSequence : MonoBehaviour
         yield return new WaitForSeconds(0.55f);
 
         // ---- 黑屏字幕 ----
-        var subs = endingLines ?? Array.Empty<string>();
+        var subs = CflLang.IsEnglish ? (endingLines ?? Array.Empty<string>()) : ChineseEndingLines;
         for (int i = 0; i < subs.Length; i++)
         {
             string textLine = subs[i];
@@ -481,6 +554,38 @@ public class CarEndingSequence : MonoBehaviour
             baseCameraLocalRot.x + pitchOffset,
             baseCameraLocalRot.y + yawOffset,
             baseCameraLocalRot.z);
+    }
+
+    private void LoadTypingClips()
+    {
+        if (typingClips != null) return;
+        var found = new List<AudioClip>();
+        if (!string.IsNullOrEmpty(typingClipResourcePath))
+        {
+            for (int i = 1; i <= 5; i++)
+            {
+                AudioClip clip = Resources.Load<AudioClip>(typingClipResourcePath + i);
+                if (clip != null) found.Add(clip);
+            }
+        }
+        typingClips = found.ToArray();
+    }
+
+    private void PlayTypingSound(char c)
+    {
+        if (typingClips == null) LoadTypingClips();
+        if (typingClips.Length == 0) return;
+        if (char.IsWhiteSpace(c)) return;
+        if (UnityEngine.Random.value > typingSoundChance) return;
+        if (typingAudioSource == null)
+        {
+            typingAudioSource = gameObject.AddComponent<AudioSource>();
+            typingAudioSource.playOnAwake = false;
+            typingAudioSource.loop = false;
+            typingAudioSource.spatialBlend = 0f;
+        }
+        AudioClip clip = typingClips[UnityEngine.Random.Range(0, typingClips.Length)];
+        if (clip != null) typingAudioSource.PlayOneShot(clip, typingSoundVolume);
     }
 
     private static bool AdvancePressed()
@@ -602,10 +707,14 @@ public class CarEndingSequence : MonoBehaviour
     private void ApplySeatPlacement()
     {
         if (!useSeatPlacement) return;
+        Vector3 position = useFixedSeatPose ? fixedSeatPosition : seatPlayerPosition;
+        Vector3 rotation = useFixedSeatPose ? fixedSeatRotation : seatPlayerRotation;
+        // 演出期间关掉角色控制器：既不移动（重力/碰撞不会把人从座位上拽下来），也不挤开别人。
+        if (playerController != null) playerController.enabled = false;
         if (playerRoot != null)
         {
-            playerRoot.position = seatPlayerPosition;
-            playerRoot.rotation = Quaternion.Euler(seatPlayerRotation);
+            playerRoot.position = position;
+            playerRoot.rotation = Quaternion.Euler(rotation);
         }
         if (playerCamera != null)
         {
@@ -613,10 +722,24 @@ public class CarEndingSequence : MonoBehaviour
             camT.localPosition = seatCameraLocalPosition;
             camT.localRotation = Quaternion.Euler(seatCameraLocalRotation);
         }
+        pinnedSeatPosition = position;
+        pinnedSeatRotation = Quaternion.Euler(rotation);
+        seatPinned = true;
+        Physics.SyncTransforms();
+    }
+
+    private void LateUpdate()
+    {
+        // 演出全程把 Player 根钉在座位上；坐姿和倒下只动相机本地空间，不受这里影响。
+        if (!seatPinned || playerRoot == null) return;
+        if (playerRoot.position != pinnedSeatPosition || playerRoot.rotation != pinnedSeatRotation)
+            playerRoot.SetPositionAndRotation(pinnedSeatPosition, pinnedSeatRotation);
+        if (playerController != null && playerController.enabled) playerController.enabled = false;
     }
 
     private void RestoreCutsceneState()
     {
+        seatPinned = false;
         for (int i = disabledBehaviours.Count - 1; i >= 0; i--)
             if (disabledBehaviours[i] != null) disabledBehaviours[i].enabled = true;
         disabledBehaviours.Clear();

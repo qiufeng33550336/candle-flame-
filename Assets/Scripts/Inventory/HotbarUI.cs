@@ -264,7 +264,7 @@ public class HotbarUI : MonoBehaviour
         itemNameLabel.gameObject.SetActive(false);
 
         // 火柴自然烧完时，在物品栏正上方弹一行提示；颜色跟火柴光一样。
-        lightOutNotice = CreateText(rootRect, "Light Out Notice", "光源熄灭了！", lightOutFontSize, lightOutColor, TextAnchor.LowerCenter);
+        lightOutNotice = CreateText(rootRect, "Light Out Notice", CflLang.Pick("光源熄灭了！", "The light went out!"), lightOutFontSize, lightOutColor, TextAnchor.LowerCenter);
         var noticeRect = lightOutNotice.rectTransform;
         noticeRect.anchorMin = new Vector2(0f, 1f);
         noticeRect.anchorMax = new Vector2(0f, 1f);

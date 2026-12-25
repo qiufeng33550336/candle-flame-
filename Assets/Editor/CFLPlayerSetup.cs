@@ -12,7 +12,6 @@ public static class CFLPlayerSetup
 {
     private const string ActionsPath = "Assets/Input/PlayerControls.inputactions";
 
-    [MenuItem("CFL/Setup Player (添加移动与视角)")]
     [MenuItem("Tools/CFL/Setup Player (添加移动与视角)")]
     public static void SetupPlayer()
     {
@@ -125,7 +124,7 @@ public static class CFLPlayerSetup
     }
 
     /// <summary>只给当前场景的 Player 挂五格物品栏，并把它的 Inventory 接到 InteractionController 的 InventoryPort 上。</summary>
-    [MenuItem("CFL/Setup Inventory Bridge (五格物品栏接火柴)")]
+    [MenuItem("Tools/CFL/Setup Inventory Bridge (五格物品栏接火柴)")]
     public static void SetupInventoryBridge()
     {
         var player = GameObject.FindGameObjectWithTag("Player");

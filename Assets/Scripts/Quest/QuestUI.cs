@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using CandleFlame.Interactions;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -43,7 +44,16 @@ public class QuestUI : MonoBehaviour
     [InspectorName("描边粗细")]
     [SerializeField, Range(0f, 4f)] private float outlineThickness = 1.6f;
 
+    [Header("烛台 / 袜子数量")]
+    [InspectorName("显示数量")]
+    [SerializeField] private bool showCounts = true;
+    [InspectorName("烛台标签")]
+    [SerializeField] private string standLabel = "烛台";
+    [InspectorName("袜子标签")]
+    [SerializeField] private string stockingLabel = "袜子";
+
     private QuestManager manager;
+    private InteractionController player;
     private GameObject canvasGo;
     private Text headerLabel;
     private Text listLabel;
@@ -65,16 +75,30 @@ public class QuestUI : MonoBehaviour
     private void OnEnable()
     {
         if (manager != null) manager.QuestUpdated += OnQuestUpdated;
+        if (player == null) player = FindObjectOfType<InteractionController>(true);
+        if (player != null) player.Report += OnPlayerReport;
     }
 
     private void Start()
     {
+        if (player == null)
+        {
+            player = FindObjectOfType<InteractionController>(true);
+            if (player != null) player.Report += OnPlayerReport;
+        }
         Refresh();
     }
 
     private void OnDisable()
     {
         if (manager != null) manager.QuestUpdated -= OnQuestUpdated;
+        if (player != null) player.Report -= OnPlayerReport;
+    }
+
+    // 烛台点亮 / 袜子放糖不会让 QuestUpdated 响，只有任务完成才响；计数要每次交互都刷新。
+    private void OnPlayerReport(string action, string key)
+    {
+        if (action == "FirstLight" || action == "Filled") Refresh();
     }
 
     private void OnDestroy()
@@ -103,23 +127,69 @@ public class QuestUI : MonoBehaviour
             if (definition == null) continue;
 
             if (builder.Length > 0) builder.Append('\n');
-            builder.Append(definition.Title);
+            builder.Append(LocalizedTitle(data.QuestId, definition.Title));
             if (definition.TotalProgress > 1)
                 builder.Append("  ").Append(data.CurrentProgress).Append('/').Append(definition.TotalProgress);
 
             active.Add(data);
         }
 
+        if (showCounts && (manager.IsInProgress("center_candlestick") ||
+                           manager.IsInProgress("remaining_candlesticks_and_stockings")))
+        {
+            CountProgress(out int standsLit, out int standsTotal,
+                out int stockingsFilled, out int stockingsTotal);
+            if (builder.Length > 0) builder.Append("\n\n");
+            builder.Append(CflLang.Pick(standLabel, "Candlesticks")).Append(" (").Append(standsLit).Append('/').Append(standsTotal).Append(')');
+            builder.Append("    ").Append(CflLang.Pick(stockingLabel, "Stockings")).Append(" (").Append(stockingsFilled).Append('/').Append(stockingsTotal).Append(')');
+        }
+
         listLabel.text = builder.ToString();
 
         bool hasHeader = !string.IsNullOrEmpty(header);
         if (headerLabel.gameObject.activeSelf != hasHeader) headerLabel.gameObject.SetActive(hasHeader);
-        if (headerLabel.text != header) headerLabel.text = header;
+        string shownHeader = CflLang.Pick(header, "QUESTS");
+        if (headerLabel.text != shownHeader) headerLabel.text = shownHeader;
         float headerHeight = hasHeader ? headerFontSize + 10f : 0f;
         listLabel.rectTransform.anchoredPosition = new Vector2(0f, -headerHeight);
 
         bool visible = active.Count > 0;
         if (canvasGo.activeSelf != visible) canvasGo.SetActive(visible);
+    }
+
+    private static string LocalizedTitle(string questId, string title)
+    {
+        if (!CflLang.IsEnglish) return title;
+        switch (questId)
+        {
+            case "enter_mansion": return "Enter the Mansion";
+            case "center_candlestick": return "Light the central candlestick and put candy in the stocking";
+            case "remaining_candlesticks_and_stockings": return "Light the remaining candlesticks and fill every stocking with candy";
+            case "leave_through_front_door": return "Leave through the front door";
+            default: return title;
+        }
+    }
+
+    private static void CountProgress(out int standsLit, out int standsTotal,
+        out int stockingsFilled, out int stockingsTotal)
+    {
+        standsLit = standsTotal = stockingsFilled = stockingsTotal = 0;
+        FocusObject[] all = FindObjectsByType<FocusObject>(FindObjectsSortMode.None);
+        for (int i = 0; i < all.Length; i++)
+        {
+            FocusObject f = all[i];
+            if (f == null) continue;
+            if (f.kind == Kind.Stand)
+            {
+                standsTotal++;
+                if (f.everLit || (f.goods != null && f.goods.lit)) standsLit++;
+            }
+            else if (f.kind == Kind.Sock)
+            {
+                stockingsTotal++;
+                if (f.completed) stockingsFilled++;
+            }
+        }
     }
 
     private void BuildUI()

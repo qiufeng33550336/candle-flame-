@@ -11,7 +11,6 @@ public static class CFLQuestSetup
 {
     private const string QuestFolder = "Assets/Quests";
 
-    [MenuItem("CFL/Setup Quest System (任务管理器与任务栏)")]
     [MenuItem("Tools/CFL/Setup Quest System (任务管理器与任务栏)")]
     public static void SetupQuests()
     {
