@@ -2,6 +2,9 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// 《烛火》主菜单：Canvas 和按钮都在运行时自建，场景里只挂这一个组件。
@@ -20,6 +23,7 @@ public class CflMainMenu : MonoBehaviour
     private bool loading;
     private Image glowImage;
     private GameObject menuCanvasGo;
+    private Button startButton;
 
     private void Awake()
     {
@@ -112,6 +116,7 @@ public class CflMainMenu : MonoBehaviour
 
         var playButton = CreateButton(canvasGo.transform, "Play Button", CflLang.Pick("开始游戏", "Start Game"), new Vector2(0f, -130f),
             new Vector2(420f, 86f), 34);
+        startButton = playButton;
         playButton.onClick.AddListener(OnStartGame);
 
         var quitButton = CreateButton(canvasGo.transform, "Quit Button", CflLang.Pick("退出游戏", "Quit Game"), new Vector2(0f, -238f),
@@ -140,16 +145,37 @@ public class CflMainMenu : MonoBehaviour
 
         var eventSystem = EventSystem.current;
         if (eventSystem == null) eventSystem = FindObjectOfType<EventSystem>();
-        if (eventSystem != null) eventSystem.firstSelectedGameObject = playButton.gameObject;
+        if (eventSystem != null)
+        {
+            eventSystem.firstSelectedGameObject = playButton.gameObject;
+            eventSystem.SetSelectedGameObject(playButton.gameObject);
+        }
     }
 
     private void Update()
     {
-        if (glowImage == null) return;
-        Color c = glowImage.color;
-        float noise = Mathf.PerlinNoise(Time.unscaledTime * 1.2f, 0.37f);
-        c.a = 0.22f + 0.10f * noise;
-        glowImage.color = c;
+        if (glowImage != null)
+        {
+            Color c = glowImage.color;
+            float noise = Mathf.PerlinNoise(Time.unscaledTime * 1.2f, 0.37f);
+            c.a = 0.22f + 0.10f * noise;
+            glowImage.color = c;
+        }
+
+        if (loading) return;
+
+        bool enter;
+#if ENABLE_INPUT_SYSTEM
+        var kb = Keyboard.current;
+        enter = kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame);
+#else
+        enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+#endif
+        if (!enter) return;
+        var eventSystem = EventSystem.current;
+        if (eventSystem == null || eventSystem.currentSelectedGameObject == null ||
+            (startButton != null && eventSystem.currentSelectedGameObject == startButton.gameObject))
+            OnStartGame();
     }
 
     private static Sprite CreateGlowSprite()
