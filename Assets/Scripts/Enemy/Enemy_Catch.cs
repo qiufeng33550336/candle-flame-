@@ -102,10 +102,24 @@ public class Enemy_Catch : MonoBehaviour
         if (sequence == null)
         {
             Debug.LogError("[Enemy_Catch] 死亡动画资产没加载到（Resources/WoodyDeathSequence.prefab）。", this);
+            GameOverUI.ShowAbnormalDeath();
             return;
         }
 
+        // 死亡动画播完（镜头倒地 → 黑屏）后弹出非正常死亡的 GameOver 界面（重新开始游戏）
+        if (sequence.IsPlaying)
+            sequence.OnFinished.AddListener(OnDeathAnimationFinished);
+        else if (sequence.HasFinished)
+            OnDeathAnimationFinished();
+        else
+            GameOverUI.ShowAbnormalDeath();
+
         Debug.Log("[Enemy_Catch] 怪物抓到玩家，开始播放死亡动画。", this);
+    }
+
+    private void OnDeathAnimationFinished()
+    {
+        GameOverUI.ShowAbnormalDeath();
     }
 
     /// <summary>直接用两个碰撞体的世界包围盒估算表面间距（CharacterController 也是 Collider）。</summary>
