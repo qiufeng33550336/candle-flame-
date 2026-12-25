@@ -18,6 +18,8 @@ namespace CandleFlame.Interactions
         public float angle = 90, seconds = .8f;
         [Min(0)] public float holdSeconds = 5;
         public bool UsesTraversalKey => kind == Kind.Window || kind == Kind.Tunnel;
+        internal LivingRoomProgress RoomGate { get; set; }
+        public string DoorBlockReason => locked ? "无法开启，门已上锁" : RoomGate ? RoomGate.BlockReason : null;
         public bool Open { get; private set; }
         public bool Moving { get; private set; }
         Quaternion shut, swingStart, goal;
@@ -47,7 +49,7 @@ namespace CandleFlame.Interactions
 
         public void Swing(Vector3 viewer)
         {
-            if (locked || Moving || !leaf || !anchor) return;
+            if (DoorBlockReason != null || Moving || !leaf || !anchor) return;
             // The cross product gives the direction the free edge travels for positive yaw.
             Vector3 edge = leaf.parent.TransformDirection(shut * (anchor.localPosition));
             float sign = Vector3.Dot(Vector3.Cross(leaf.up, edge), viewer - leaf.position) > 0 ? -1 : 1;

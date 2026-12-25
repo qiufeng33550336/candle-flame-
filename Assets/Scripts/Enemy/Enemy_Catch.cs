@@ -54,15 +54,18 @@ public class Enemy_Catch : MonoBehaviour
         caught = false;
     }
 
+    private Enemy_ enemy;
+
     private void Awake()
     {
+        enemy = GetComponent<Enemy_>();
         ResolvePlayer();
         ResolveSelfCollider();
     }
 
     private void Update()
     {
-        if (caught) return;
+        if (caught || (enemy != null && enemy.IsStunned)) return;
 
         if (player == null || playerCollider == null || !playerCollider.enabled)
             ResolvePlayer();
@@ -130,7 +133,6 @@ public class Enemy_Catch : MonoBehaviour
     {
         if (player == null)
         {
-            var enemy = GetComponent<Enemy_>();
             if (enemy != null && enemy.Target != null)
                 player = enemy.Target.transform;
             else

@@ -12,6 +12,7 @@ namespace CandleFlame.Interactions
             public string key;
             public MeshRenderer panel;
             public bool hingeAtPositiveEdge;
+            public bool requiresLivingRoom;
             public FocusObject interaction;
         }
 
@@ -22,6 +23,7 @@ namespace CandleFlame.Interactions
         void Awake()
         {
             if (!house) return;
+            var progress = GetComponent<LivingRoomProgress>();
             foreach (var binding in doors)
             {
                 if (!binding.panel || !binding.panel.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh)
@@ -46,6 +48,7 @@ namespace CandleFlame.Interactions
                 }
                 focus.name = binding.key;
                 focus.key = binding.key;
+                if (binding.requiresLivingRoom) focus.RoomGate = progress;
                 focus.transform.SetParent(house, false);
                 focus.transform.localPosition = hinge;
                 focus.transform.localRotation = Quaternion.identity;
